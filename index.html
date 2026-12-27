@@ -4,6 +4,25 @@
         <meta charset="utf-8"/>
         <title>Bevy Roguelike</title>
         
+<script type="module">
+import init, * as bindings from '/bevy_roguelike/rogue-tiny-51874701bfac73fa.js';
+
+window.wasmBindings = bindings;
+
+let wasm;
+try {
+
+    wasm = await init({ module_or_path: '/bevy_roguelike/rogue-tiny-c856178a4e3c5aa6_bg.wasm' });
+} catch (error) {
+    dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
+    throw error;
+}
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+        
         
 
         <style>html {
@@ -22,7 +41,7 @@ body {
 canvas {
     background-color: white;
 }</style>
-    <link rel="modulepreload" href="bevy_roguelike/rogue-tiny-51874701bfac73fa.js" crossorigin="anonymous" integrity="sha384-B62m4I0mA2uAZTKKVWjfQ2Js9a0n2Hf/E/rVVksp1gld5Kn5SB2reey1JyfET56r"><link rel="preload" href="bevy_roguelike/rogue-tiny-c856178a4e3c5aa6_bg.wasm" crossorigin="anonymous" integrity="sha384-pwYpMAdyhp/ss4RIIJCgOpjHZnrHW9u8S5StqRMf10sdHEjbbphN/sbG1YcXqguv" as="fetch" type="application/wasm"></head>
+    <link rel="modulepreload" href="/bevy_roguelike/rogue-tiny-51874701bfac73fa.js" crossorigin="anonymous" integrity="sha384-B62m4I0mA2uAZTKKVWjfQ2Js9a0n2Hf/E/rVVksp1gld5Kn5SB2reey1JyfET56r"><link rel="preload" href="/bevy_roguelike/rogue-tiny-c856178a4e3c5aa6_bg.wasm" crossorigin="anonymous" integrity="sha384-m1A8cyTWdR7csCsO9fZzJkrQvDm+4cMRDJZHjyO4iTlD9nUG72gDHa1rU3PUd2nA" as="fetch" type="application/wasm"></head>
     <body>
         <script>// Insert hack to make sound autoplay on Chrome as soon as the user interacts with the tab:
 // https://developers.google.com/web/updates/2018/11/web-audio-autoplay#moving-forward
@@ -87,23 +106,5 @@ canvas {
     });
 })();
 </script>
-    
-<script type="module">
-import init, * as bindings from 'bevy_roguelike/rogue-tiny-51874701bfac73fa.js';
-
-window.wasmBindings = bindings;
-
-let wasm;
-try {
-
-    wasm = await init({ module_or_path: 'bevy_roguelike/rogue-tiny-c856178a4e3c5aa6_bg.wasm' });
-} catch (error) {
-    dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
-    throw error;
-}
-
-
-dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
-
-</script></body>
+    </body>
 </html>
