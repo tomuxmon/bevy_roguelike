@@ -276,7 +276,9 @@ impl<T: StateNext> RoguelikePlugin<T> {
         {
             let asset_files: Vec<&str> = vec_walk_dir::vec_walk_dir!("assets");
             for file in asset_files.into_iter() {
-                loading.0.push(asset_server.load_untyped(file).untyped());
+                loading
+                    .0
+                    .push(asset_server.load_builder().load_untyped(file).untyped());
             }
         }
         // NOTE: transitioning from Setup to AssetLoad

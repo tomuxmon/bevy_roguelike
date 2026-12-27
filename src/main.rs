@@ -1,3 +1,4 @@
+use bevy::asset::AssetMetaCheck;
 use bevy::prelude::*;
 use bevy_inventory_ui::InventoryDisplayOptions;
 use bevy_roguelike_plugin::{resources::*, RoguelikePlugin, StateNext};
@@ -31,6 +32,10 @@ fn main() {
     app.insert_resource(ClearColor(Color::BLACK))
         .add_plugins((
             DefaultPlugins
+                .set(AssetPlugin {
+                    meta_check: AssetMetaCheck::Never,
+                    ..default()
+                })
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "rogue bevy".to_string(),
