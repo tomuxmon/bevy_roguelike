@@ -574,7 +574,7 @@ fn insert_tooltip(
             Text::new(info.name.as_str()),
             TextFont {
                 font: font.clone().into(),
-                font_size: FontSize::Px(24.0),
+                font_size: FontSize::Px(9.0),
                 ..default()
             },
             TextColor(Color::WHITE),
@@ -589,7 +589,7 @@ fn insert_tooltip(
                 Text::new(format!("{}: {}", title, description)),
                 TextFont {
                     font: font.clone().into(),
-                    font_size: FontSize::Px(18.0),
+                    font_size: FontSize::Px(6.5),
                     ..default()
                 },
                 TextColor(Color::WHITE),
