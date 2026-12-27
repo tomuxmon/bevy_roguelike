@@ -13,7 +13,7 @@ pub struct Resist<K: DamageKind> {
     pub percent: u8,
 }
 impl<K: DamageKind> Display for Resist<K> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(f, "{} +{}", self.kind, self.percent)
     }
 }
@@ -37,7 +37,7 @@ impl<K: DamageKind> Resistance<K> {
     }
 }
 impl<K: DamageKind> Display for Resistance<K> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(
             f,
             "{}",

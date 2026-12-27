@@ -18,7 +18,7 @@ pub enum Quality {
     Artifact,
 }
 impl Display for Quality {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         match self {
             Quality::Broken => write!(f, "Broken"),
             Quality::Damaged => write!(f, "Damaged"),

@@ -37,7 +37,7 @@ pub enum RogueDamageKind {
 impl DamageKind for RogueDamageKind {}
 
 impl Display for RogueDamageKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(f, "{:?}", self)
     }
 }

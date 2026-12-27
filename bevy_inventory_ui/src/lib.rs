@@ -33,7 +33,7 @@ impl<I: ItemType> EquipmentDisplay<I> {
         }
         Self { items }
     }
-    pub fn iter(&self) -> Iter<'_, (I, u8), Vec2> {
+    pub fn iter<'a>(&'a self) -> Iter<'a, (I, u8), Vec2> {
         self.items.iter()
     }
 }

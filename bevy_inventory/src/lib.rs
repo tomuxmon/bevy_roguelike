@@ -60,7 +60,7 @@ impl<I: ItemType> Equipment<I> {
         }
     }
 
-    pub fn iter_some(&'_ self) -> impl Iterator<Item = ((I, u8), Entity)> + '_ {
+    pub fn iter_some<'a>(&'a self) -> impl Iterator<Item = ((I, u8), Entity)> + 'a {
         // TODO: use filter_map instead
         self.items
             .iter()
@@ -131,7 +131,7 @@ impl Inventory {
             false
         }
     }
-    pub fn iter_some(&self) -> impl Iterator<Item = Entity> + '_ {
+    pub fn iter_some<'a>(&'a self) -> impl Iterator<Item = Entity> + 'a {
         self.items.iter().filter_map(|i| *i)
     }
 

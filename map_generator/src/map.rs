@@ -44,7 +44,7 @@ impl Map {
     }
 
     /// itterates over underlying tiles vector
-    pub fn iter(&self) -> Iter<'_, Tile> {
+    pub fn iter<'a>(&'a self) -> Iter<'a, Tile> {
         self.tiles.iter()
     }
     /// enumerates tiles and positions of each tile
