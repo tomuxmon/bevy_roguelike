@@ -1,9 +1,7 @@
 [package]
 name = "rogue-tiny"
-version = "0.1.0"
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+version.workspace = true
+edition.workspace = true
 
 [features]
 default = []
@@ -12,20 +10,19 @@ debug = ["bevy_roguelike_plugin/debug", "bevy-inspector-egui"]
 [dependencies]
 bevy_roguelike_plugin = { path = "bevy_roguelike_plugin" }
 bevy_inventory_ui = { path = "bevy_inventory_ui" }
-bevy-inspector-egui = { version = "~0.14", optional = true }
+bevy-inspector-egui = { workspace = true, optional = true }
 
 [dependencies.bevy]
-version = "~0.9"
-default-features = false
-features = ["render", "bevy_winit", "png"]
+workspace = true
+features = ["2d", "ui", "png"]
 
-# Dependencies for native only.
+# Display server backends for native Linux only (incompatible with wasm32).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.bevy]
-version = "~0.9"
-default-features = false
-features = ["x11"]
+workspace = true
+features = ["x11", "wayland"]
 
 [workspace]
+resolver = "3"
 members = [
     "bevy_roguelike_plugin",
     "bevy_roguelike_combat",
@@ -35,9 +32,28 @@ members = [
     "vec_walk_dir",
 ]
 
-# Enable optimizations for dependencies (incl. Bevy), but not for our code:
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+
+[workspace.dependencies]
+bevy = { version = "0.20", default-features = false }
+bevy_common_assets = { version = "0.18", features = ["ron"] }
+bevy-inspector-egui = "0.38"
+glam = "0.33"
+rand = "0.9"
+getrandom = { version = "0.3", features = ["wasm_js"] }
+serde = { version = "1.0", features = ["derive"] }
+line_drawing = "1.0"
+strum = "0.27"
+strum_macros = "0.27"
+colored = "2"
+
+# Enable optimizations for dependencies (incl. Bevy), but not for our code.
+# Disable dependency debuginfo to avoid multi-GB debug binaries and slow linking.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 # Maybe also enable only a small amount of optimization for our code:
 # [profile.dev]

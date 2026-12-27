@@ -1,7 +1,7 @@
 use super::{ActionCost, AttributeType, Attributes, LinearFormula, Rate};
 use bevy::{
     prelude::*,
-    reflect::{FromReflect, GetTypeRegistration},
+    reflect::{FromReflect, GetTypeRegistration, TypePath, Typed},
 };
 use rand::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -9,22 +9,28 @@ use std::{fmt::Debug, fmt::Display, hash::Hash, ops::Range};
 
 /// Type of damage that can be inflicted by actors of the environment.
 pub trait DamageKind:
-    Component + Clone + Eq + Hash + Display + Default + Reflect + FromReflect + GetTypeRegistration
+    Component
+    + Clone
+    + Eq
+    + Hash
+    + Display
+    + Default
+    + Reflect
+    + FromReflect
+    + Typed
+    + TypePath
+    + GetTypeRegistration
 {
 }
 
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Component, Reflect, FromReflect, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct DamageList<K: DamageKind, A: AttributeType> {
     pub list: Vec<Damage<K, A>>,
 }
 
 /// Information about damage that can be calculated based on actor attributes.
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Component, Reflect, FromReflect, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Damage<K: DamageKind, A: AttributeType> {
     pub kind: K,
@@ -40,7 +46,7 @@ impl<K: DamageKind, A: AttributeType> Damage<K, A> {
     }
     fn amount_roll(&self, rng: &mut StdRng) -> i32 {
         if !self.amount.is_empty() {
-            rng.gen_range(self.amount.clone())
+            rng.random_range(self.amount.clone())
         } else {
             self.amount.start
         }

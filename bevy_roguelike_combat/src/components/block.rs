@@ -1,13 +1,11 @@
 use super::{ActionCost, AttributeType, Attributes, Damage, DamageKind, Rate};
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use rand::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 /// Block works on specified damage types. Works together with [Rate].
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Component, Reflect, FromReflect, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Block<K: DamageKind, A: AttributeType> {
     // blocks specific damage type?
@@ -26,12 +24,12 @@ impl<K: DamageKind, A: AttributeType> Block<K, A> {
         attacker_attributes: &Attributes<A>,
         rng: &mut StdRng,
     ) -> (bool, i16) {
-        if !self.block_type.iter().any(|k| *k == damage.kind) {
+        if !self.block_type.contains(&damage.kind) {
             return (false, 0);
         }
         let rate_block = self.chance.compute(self_attributes);
         let rate_hit = damage.hit_chance.compute(attacker_attributes);
-        let blocked = rng.gen_ratio(rate_block.min(rate_hit) as u32, rate_hit as u32);
+        let blocked = rng.random_ratio(rate_block.min(rate_hit) as u32, rate_hit as u32);
         bevy::log::trace!(
             "block rate {}, hit rate {}, blocked {}",
             rate_block,

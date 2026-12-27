@@ -1,6 +1,13 @@
 use crate::{components::*, events::*, systems::*};
-use bevy::{ecs::schedule::StateData, prelude::*};
+use bevy::prelude::*;
 use std::marker::PhantomData;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum CombatSet {
+    Prep,
+    Action,
+    PostAction,
+}
 
 pub struct RoguelikeCombatPlugin<S, K: DamageKind, A: AttributeType> {
     pub state_running: S,
@@ -8,25 +15,34 @@ pub struct RoguelikeCombatPlugin<S, K: DamageKind, A: AttributeType> {
     pub phantom_2: PhantomData<A>,
 }
 
-impl<S: StateData, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugin<S, K, A> {
+impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugin<S, K, A> {
     fn build(&self, app: &mut App) {
-        app.add_system_set_to_stage(
-            CoreStage::PreUpdate,
-            SystemSet::on_update(self.state_running.clone())
-                .with_system(attributes_update_action_points::<K, A>)
-                .with_system(attributes_update_hit_points::<K, A>),
+        let running = self.state_running.clone();
+        app.configure_sets(
+            Update,
+            (CombatSet::Prep, CombatSet::Action, CombatSet::PostAction)
+                .chain()
+                .run_if(in_state(running)),
         )
-        .add_system_set_to_stage(
-            CoreStage::Update,
-            SystemSet::on_update(self.state_running.clone())
-                .with_system(attack::<K, A>)
-                .with_system(spend_ap::<A>),
+        .add_systems(
+            Update,
+            (
+                attributes_update_action_points::<K, A>,
+                attributes_update_hit_points::<K, A>,
+            )
+                .in_set(CombatSet::Prep),
         )
-        .add_system_set_to_stage(
-            CoreStage::PostUpdate,
-            SystemSet::on_update(self.state_running.clone())
-                .with_system(damage_hit_points::<A>)
-                .with_system(idle_rest::<A>.after(damage_hit_points::<A>)),
+        .add_systems(
+            Update,
+            (attack::<K, A>, spend_ap::<A>).in_set(CombatSet::Action),
+        )
+        .add_systems(
+            Update,
+            (
+                damage_hit_points::<A>,
+                idle_rest::<A>.after(damage_hit_points::<A>),
+            )
+                .in_set(CombatSet::PostAction),
         )
         .register_type::<Attributes<A>>()
         .register_type::<A>()
@@ -48,11 +64,11 @@ impl<S: StateData, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPl
         .register_type::<StatsComputed<K, A>>()
         .register_type::<StatsComputedDirty>()
         .register_type::<K>()
-        .add_event::<SpendAPEvent>()
-        .add_event::<ActionCompletedEvent>()
-        .add_event::<AttackEvent>()
-        .add_event::<IdleEvent>()
-        .add_event::<DeathEvent>()
-        .add_event::<DamageHitPointsEvent>();
+        .add_message::<SpendAPEvent>()
+        .add_message::<ActionCompletedEvent>()
+        .add_message::<AttackEvent>()
+        .add_message::<IdleEvent>()
+        .add_message::<DeathEvent>()
+        .add_message::<DamageHitPointsEvent>();
     }
 }

@@ -1,7 +1,7 @@
 #![allow(clippy::forget_non_drop)] // https://github.com/bevyengine/bevy/issues/4601
 use super::*;
 use crate::resources::{ActorTemplate, CombatSettings};
-use bevy::{prelude::*, reflect::FromReflect, utils::HashMap};
+use bevy::{platform::collections::HashMap, prelude::*};
 use bevy_inventory::{Equipment, Inventory, ItemType};
 use bevy_inventory_ui::EquipmentDisplay;
 use bevy_roguelike_combat::*;
@@ -19,7 +19,6 @@ use strum_macros::EnumIter;
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
     EnumIter,
@@ -36,7 +35,7 @@ pub enum RogueAttributeType {
     Willpower,
 }
 impl Display for RogueAttributeType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(
             f,
             "{}",
@@ -56,7 +55,7 @@ impl AttributeType for RogueAttributeType {}
 fn from_display<I: ItemType>(display: &EquipmentDisplay<I>) -> Equipment<I> {
     let mut items = HashMap::default();
     for (t, _) in display.items.iter() {
-        items.entry(*t).insert(None);
+        items.insert(*t, None);
     }
     Equipment { items }
 }
@@ -103,12 +102,12 @@ impl Actor {
             equipment: from_display(&template.equipment_display),
             position: Vector2D::from(position),
             render_info: RenderInfo {
-                texture: asset_server.load(template.render.texture_path.as_str()),
+                texture: asset_server.load(template.render.texture_path.clone()),
                 cosmetic_textures: template
                     .render
                     .texture_path_cosmetics
                     .iter()
-                    .map(|p| asset_server.load(p.as_str()))
+                    .map(|p| asset_server.load(p.clone()))
                     .collect(),
                 z: 2.,
             },

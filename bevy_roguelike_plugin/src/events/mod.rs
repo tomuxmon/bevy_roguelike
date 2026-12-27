@@ -2,13 +2,13 @@ use crate::components::Team;
 use bevy::prelude::*;
 
 // TODO: turn into Act component with is_dirty or is_used
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Message)]
 pub struct ActEvent {
     pub id: Entity,
     pub delta: IVec2,
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Message)]
 pub struct MoveEvent {
     pub actor: Entity,
     pub team: Team,
@@ -16,7 +16,7 @@ pub struct MoveEvent {
     pub to: IVec2,
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Message)]
 pub struct CameraFocusEvent {
     pub position: IVec2,
 }

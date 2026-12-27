@@ -1,5 +1,5 @@
 use super::RogueAttributeType;
-use bevy::{prelude::*, utils::HashSet};
+use bevy::{platform::collections::HashSet, prelude::*};
 use bevy_roguelike_combat::Attributes;
 
 // #[derive(Default, Component, Reflect)]

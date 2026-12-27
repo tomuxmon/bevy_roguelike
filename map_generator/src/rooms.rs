@@ -17,7 +17,7 @@ impl Default for RoomsGenerator {
 }
 
 impl MapGenerator for RoomsGenerator {
-    fn gen(&self, rng: &mut StdRng, size: IVec2) -> Map {
+    fn generate(&self, rng: &mut StdRng, size: IVec2) -> Map {
         let mut map = Map::filled_with(size, Tile::Wall);
         let room_size_max = (size.as_vec2() * self.room_size_ratio).as_ivec2();
         let room_count = ((size.x * size.y) as f32 * self.room_count_ratio) as usize;
@@ -40,7 +40,7 @@ impl MapGenerator for RoomsGenerator {
 fn carve_coriddors(map: &mut Map, rooms: Vec<Rect>) {
     // NOTE: huh.. we can do that in rust?
     let mut rooms = rooms;
-    rooms.sort_by(|a, b| a.get_center().y.cmp(&b.get_center().y));
+    rooms.sort_by_key(|a| a.get_center().y);
     for (i, room) in rooms.iter().enumerate().skip(1) {
         let prev = rooms[i - 1].get_center();
         let new = room.get_center();
@@ -62,13 +62,13 @@ fn build_rooms(
     while rooms.len() < room_count && i > 1 {
         i -= 1;
         let room_size = IVec2::new(
-            rng.gen_range(i32::max(room_size_max.x / 4, 3)..i32::max(room_size_max.x, 5)),
-            rng.gen_range(i32::max(room_size_max.y / 4, 3)..i32::max(room_size_max.y, 5)),
+            rng.random_range(i32::max(room_size_max.x / 4, 3)..i32::max(room_size_max.x, 5)),
+            rng.random_range(i32::max(room_size_max.y / 4, 3)..i32::max(room_size_max.y, 5)),
         );
         let room = Rect::new(
             IVec2::new(
-                rng.gen_range(1..map_size.x - room_size.x),
-                rng.gen_range(1..map_size.y - room_size.y),
+                rng.random_range(1..map_size.x - room_size.x),
+                rng.random_range(1..map_size.y - room_size.y),
             ),
             room_size,
         );

@@ -1,13 +1,11 @@
 use super::{ActionCost, AttributeType, Attributes, Damage, DamageKind, Rate};
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use rand::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 /// Evasion works on any damage type.
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Component, Reflect, FromReflect, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Evasion<A: AttributeType> {
     /// Cost in action points, [`super::ActionPoints::TURN_READY_DEFAULT`] being one single turn.
@@ -28,7 +26,7 @@ impl<A: AttributeType> Evasion<A> {
     ) -> (bool, i16) {
         let rate_evade = self.chance.compute(self_attributes);
         let rate_hit = damage.hit_chance.compute(attacker_attributes);
-        let evaded = rng.gen_ratio(rate_evade.min(rate_hit) as u32, rate_hit as u32);
+        let evaded = rng.random_ratio(rate_evade.min(rate_hit) as u32, rate_hit as u32);
         bevy::log::trace!(
             "evade rate {}, hit rate {}, evaded {}",
             rate_evade,

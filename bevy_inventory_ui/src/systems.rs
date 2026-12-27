@@ -4,70 +4,65 @@ use crate::{
     InventoryDisplayOwner, InventoryDisplaySlot, InventoryDisplayToggleEvent, ItemTypeUiImage,
     UiHoverTip, UiRenderInfo, UiTextInfo, Unequipable, WorldHoverTip,
 };
-use bevy::{ecs::system::EntityCommands, prelude::*, render::camera::RenderTarget, ui::*};
+use bevy::{
+    ecs::system::EntityCommands,
+    picking::hover::HoverMap,
+    prelude::*,
+    window::PrimaryWindow,
+};
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
 
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
-    mut inventory_toggle_reader: EventReader<InventoryDisplayToggleEvent>,
+    mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
     slot_asset: Res<InventoryUiAssets>,
     inventory_options: Res<InventoryDisplayOptions>,
     actors: Query<(&EquipmentDisplay<I>, &Inventory)>,
     inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
 ) {
-    for e in inventory_toggle_reader.iter() {
-        let (equipment_display, inventory) = if let Ok(player) = actors.get(e.actor) {
-            player
-        } else {
-            bevy::log::error!("InventoryDisplayToggleEvent with invalif actor_id (missing EquipmentDisplay, Inventory)");
+    for e in inventory_toggle_reader.read() {
+        let Ok((equipment_display, inventory)) = actors.get(e.actor) else {
+            bevy::log::error!(
+                "InventoryDisplayToggleEvent with invalid actor_id (missing EquipmentDisplay, Inventory)"
+            );
             return;
         };
 
         if let Some((inventory_display_entity, _)) =
             inventory_displays.iter().find(|(_, o)| o.actor == e.actor)
         {
-            cmd.entity(inventory_display_entity).despawn_recursive();
+            cmd.entity(inventory_display_entity).despawn();
             return;
         }
         // TODO: local resource to track inventory position and reopen on the same position.
         cmd.spawn((
             Name::new("inventory display"),
             InventoryDisplayOwner { actor: e.actor },
-            DragableUI::default(),
-            Interaction::default(),
-            NodeBundle {
-                style: Style {
-                    flex_wrap: FlexWrap::WrapReverse,
-                    flex_direction: FlexDirection::Column,
-                    size: Size::new(Val::Px(256.0), Val::Auto),
-                    position_type: PositionType::Absolute,
-                    position: UiRect {
-                        top: Val::Px(10.0),
-                        right: Val::Px(10.0),
-                        ..default()
-                    },
-                    ..default()
-                },
+            DragableUI,
+            Node {
+                flex_wrap: FlexWrap::WrapReverse,
+                flex_direction: FlexDirection::Column,
+                width: Val::Px(256.0),
+                height: Val::Auto,
+                position_type: PositionType::Absolute,
+                top: Val::Px(10.0),
+                right: Val::Px(10.0),
                 ..default()
             },
         ))
         .with_children(|parent| {
             // NOTE: equipment with slots
             parent
-                // equipment display
                 .spawn((
                     Name::new("equipment"),
                     EquipmentDisplayNode { actor: e.actor },
-                    NodeBundle {
-                        focus_policy: FocusPolicy::Pass,
-                        style: Style {
-                            size: Size::new(Val::Px(256.0), Val::Px(128.)),
-                            ..default()
-                        },
-                        // TODO: should be an image instead of a color
-                        background_color: Color::rgba(0.015, 0.04, 0.025, 0.96).into(),
+                    Node {
+                        width: Val::Px(256.0),
+                        height: Val::Px(128.0),
                         ..default()
                     },
+                    // TODO: should be an image instead of a color
+                    BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
                 ))
                 .with_children(|cb| {
                     for (&index, position) in equipment_display.iter() {
@@ -78,23 +73,15 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                                 item: None,
                                 is_dummy_rendered: false,
                             },
-                            ImageBundle {
-                                style: Style {
-                                    size: Size::new(
-                                        Val::Px(inventory_options.tile_size),
-                                        Val::Px(inventory_options.tile_size),
-                                    ),
-                                    position_type: PositionType::Absolute,
-                                    position: UiRect {
-                                        left: Val::Px(position.x),
-                                        top: Val::Px(position.y),
-                                        ..default()
-                                    },
-                                    ..default()
-                                },
-                                image: slot_asset.slot.clone().into(),
-                                ..Default::default()
+                            Node {
+                                width: Val::Px(inventory_options.tile_size),
+                                height: Val::Px(inventory_options.tile_size),
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(position.x),
+                                top: Val::Px(position.y),
+                                ..default()
                             },
+                            ImageNode::new(slot_asset.slot.clone()),
                         ));
                     }
                 });
@@ -103,13 +90,11 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                 .spawn((
                     Name::new("inventory"),
                     InventoryDisplayNode { id: e.actor },
-                    NodeBundle {
-                        style: Style {
-                            flex_wrap: FlexWrap::Wrap,
-                            flex_direction: FlexDirection::Row,
-                            size: Size::new(Val::Px(256.0), Val::Auto),
-                            ..default()
-                        },
+                    Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        flex_direction: FlexDirection::Row,
+                        width: Val::Px(256.0),
+                        height: Val::Auto,
                         ..default()
                     },
                 ))
@@ -118,17 +103,12 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                         cb.spawn((
                             Name::new(format!("Inventory display slot {}", index)),
                             InventoryDisplaySlot { index, item: None },
-                            ImageBundle {
-                                style: Style {
-                                    size: Size::new(
-                                        Val::Px(inventory_options.tile_size),
-                                        Val::Px(inventory_options.tile_size),
-                                    ),
-                                    ..default()
-                                },
-                                image: slot_asset.slot.clone().into(),
-                                ..Default::default()
+                            Node {
+                                width: Val::Px(inventory_options.tile_size),
+                                height: Val::Px(inventory_options.tile_size),
+                                ..default()
                             },
+                            ImageNode::new(slot_asset.slot.clone()),
                         ));
                     }
                 });
@@ -145,16 +125,12 @@ pub(crate) fn inventory_update<I: ItemType>(
     mut inventory_slots: Query<&mut InventoryDisplaySlot>,
 ) {
     for (display_node, display_node_children) in inventory_display_nodes.iter() {
-        let inventory = if let Ok(inventory) = inventories.get(display_node.id) {
-            inventory
-        } else {
+        let Ok(inventory) = inventories.get(display_node.id) else {
             bevy::log::error!("InventoryDisplayNode without associated Inventory");
             continue;
         };
-        for &slot_entity in display_node_children.iter() {
-            let mut slot = if let Ok(slot) = inventory_slots.get_mut(slot_entity) {
-                slot
-            } else {
+        for slot_entity in display_node_children.iter() {
+            let Ok(mut slot) = inventory_slots.get_mut(slot_entity) else {
                 bevy::log::error!(
                     "InventoryDisplayNode's child is not a InventoryDisplaySlot. Should be."
                 );
@@ -165,7 +141,7 @@ pub(crate) fn inventory_update<I: ItemType>(
                 let render = if let Some(slot_item) = slot.item {
                     if item_entity != slot_item {
                         slot.item = Some(item_entity);
-                        slot_cmd.despawn_descendants();
+                        slot_cmd.despawn_related::<Children>();
                         true
                     } else {
                         false
@@ -178,23 +154,17 @@ pub(crate) fn inventory_update<I: ItemType>(
                     if let Ok(info) = items.get(item_entity) {
                         slot_cmd.with_children(|cb| {
                             cb.spawn((
-                                Interaction::default(),
                                 UiHoverTip::new(item_entity),
                                 Equipable {
                                     actor: display_node.id,
                                     item: item_entity,
                                 },
-                                ImageBundle {
-                                    style: Style {
-                                        size: Size::new(
-                                            Val::Px(inventory_options.tile_size),
-                                            Val::Px(inventory_options.tile_size),
-                                        ),
-                                        ..default()
-                                    },
-                                    image: info.image.clone(),
-                                    ..Default::default()
+                                Node {
+                                    width: Val::Px(inventory_options.tile_size),
+                                    height: Val::Px(inventory_options.tile_size),
+                                    ..default()
                                 },
+                                ImageNode::new(info.image.clone()),
                             ));
                         });
                     } else {
@@ -205,7 +175,7 @@ pub(crate) fn inventory_update<I: ItemType>(
                 }
             } else {
                 slot.item = None;
-                slot_cmd.despawn_descendants();
+                slot_cmd.despawn_related::<Children>();
             }
         }
     }
@@ -221,16 +191,12 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
     mut equipment_slots: Query<&mut EquipmentDisplaySlot<I>>,
 ) {
     for (display_node, display_node_children) in equipment_display_nodes.iter() {
-        let equipment = if let Ok(equipment) = equipments.get(display_node.actor) {
-            equipment
-        } else {
+        let Ok(equipment) = equipments.get(display_node.actor) else {
             bevy::log::error!("EquipmentDisplayNode without associated Equipment");
             continue;
         };
-        for &slot_entity in display_node_children.iter() {
-            let mut slot = if let Ok(slot) = equipment_slots.get_mut(slot_entity) {
-                slot
-            } else {
+        for slot_entity in display_node_children.iter() {
+            let Ok(mut slot) = equipment_slots.get_mut(slot_entity) else {
                 bevy::log::error!(
                     "EquipmentDisplayNode's child is not a EquipmentDisplaySlot. Should be."
                 );
@@ -242,12 +208,12 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
             let mut ui_image = None;
             if let Some(equiped_item_entity) = equipment[slot.index] {
                 if slot.is_dummy_rendered {
-                    slot_cmd.despawn_descendants();
+                    slot_cmd.despawn_related::<Children>();
                     slot.is_dummy_rendered = false;
                 }
                 render_item = if let Some(slot_item_entity) = slot.item {
                     if equiped_item_entity != slot_item_entity {
-                        slot_cmd.despawn_descendants();
+                        slot_cmd.despawn_related::<Children>();
                         slot.item = Some(equiped_item_entity);
                         true
                     } else {
@@ -261,14 +227,14 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
                     ui_image = Some(info.image.clone());
                 }
             } else {
-                if let Some(_slot_item_entity) = slot.item {
+                if slot.item.is_some() {
                     slot.item = None;
-                    slot_cmd.despawn_descendants();
+                    slot_cmd.despawn_related::<Children>();
                     render_dummy_item = true;
                     slot.is_dummy_rendered = true;
                 }
                 if !slot.is_dummy_rendered {
-                    slot_cmd.despawn_descendants();
+                    slot_cmd.despawn_related::<Children>();
                     render_dummy_item = true;
                     slot.is_dummy_rendered = true;
                 }
@@ -279,43 +245,35 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
             if render_dummy_item {
                 if let Some(image) = ui_image {
                     slot_cmd.with_children(|cb| {
-                        cb.spawn(ImageBundle {
-                            style: Style {
-                                size: Size::new(
-                                    Val::Px(inventory_display_options.tile_size),
-                                    Val::Px(inventory_display_options.tile_size),
-                                ),
+                        cb.spawn((
+                            Node {
+                                width: Val::Px(inventory_display_options.tile_size),
+                                height: Val::Px(inventory_display_options.tile_size),
                                 ..default()
                             },
-                            image,
-                            background_color: Color::rgba(1., 1., 1., 0.5).into(),
-                            ..Default::default()
-                        });
+                            ImageNode::new(image).with_color(Color::srgba(1., 1., 1., 0.5)),
+                            Pickable::IGNORE,
+                        ));
                     });
                 } else {
                     bevy::log::error!("dummy item has no ui image.");
                 }
             } else if render_item {
                 if let Some(image) = ui_image {
+                    let item = slot.item.unwrap();
                     slot_cmd.with_children(|cb| {
                         cb.spawn((
-                            Interaction::default(),
-                            UiHoverTip::new(slot.item.unwrap()),
+                            UiHoverTip::new(item),
                             Unequipable {
                                 actor: display_node.actor,
-                                item: slot.item.unwrap(),
+                                item,
                             },
-                            ImageBundle {
-                                style: Style {
-                                    size: Size::new(
-                                        Val::Px(inventory_display_options.tile_size),
-                                        Val::Px(inventory_display_options.tile_size),
-                                    ),
-                                    ..default()
-                                },
-                                image,
-                                ..Default::default()
+                            Node {
+                                width: Val::Px(inventory_display_options.tile_size),
+                                height: Val::Px(inventory_display_options.tile_size),
+                                ..default()
                             },
+                            ImageNode::new(image),
                         ));
                     });
                 } else {
@@ -328,139 +286,139 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
     }
 }
 
-pub(crate) fn ui_hovertip_interaction<I: ItemType>(
+pub(crate) fn on_ui_hover_over<I: ItemType>(
+    over: On<PointerOver>,
     mut cmd: Commands,
-    windows: Res<Windows>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_ui_assets: Res<InventoryUiAssets>,
-    mut interactive_hovertip: Query<(Entity, &GlobalTransform, &Interaction, &mut UiHoverTip)>,
+    mut hover_tips: Query<(&UiGlobalTransform, &mut UiHoverTip)>,
     items: Query<&UiTextInfo, With<I>>,
 ) {
-    let window = if let Some(window) = windows.get_primary() {
-        window
-    } else {
-        bevy::log::error!("no window in ui_hovertip_interaction");
+    let entity = over.entity;
+    let Ok((transform, mut hover_tip)) = hover_tips.get_mut(entity) else {
+        return;
+    };
+    if hover_tip.hovered {
+        return;
+    }
+    let Ok(window) = windows.single() else {
+        bevy::log::error!("no primary window in on_ui_hover_over");
         return;
     };
 
-    for (entity, transform, &interaction, mut hover_tip) in interactive_hovertip.iter_mut() {
-        let x_first_half = transform.affine().translation.x < window.width() / 2.;
-        let y_first_half = transform.affine().translation.y < window.height() / 2.;
+    let translation = transform.translation;
+    let x_first_half = translation.x < window.physical_width() as f32 / 2.0;
+    let y_first_half = translation.y < window.physical_height() as f32 / 2.0;
 
-        // TODO: extract function to show hovertip
+    cmd.entity(entity).with_children(|cb| {
+        cb.spawn((
+            Node {
+                width: Val::Px(inventory_display_options.tile_size),
+                height: Val::Px(inventory_display_options.tile_size),
+                ..default()
+            },
+            ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
+            Pickable::IGNORE,
+        ));
+        if let Ok(info) = items.get(hover_tip.tip_owner) {
+            insert_tooltip(
+                cb.spawn_empty(),
+                info,
+                &inventory_ui_assets.font,
+                inventory_display_options.tile_size,
+                x_first_half,
+                y_first_half,
+            );
+        } else {
+            bevy::log::error!(
+                "Item entity must have UiTextInfo present in order to show a tooltip."
+            );
+        }
+    });
+    hover_tip.hovered = true;
+}
 
-        if interaction == Interaction::Hovered && !hover_tip.hovered {
-            cmd.entity(entity).with_children(|cb| {
-                let image = inventory_ui_assets.hover_cursor_image.clone().into();
-                cb.spawn(ImageBundle {
-                    style: Style {
-                        size: Size::new(
-                            Val::Px(inventory_display_options.tile_size),
-                            Val::Px(inventory_display_options.tile_size),
-                        ),
-                        ..default()
-                    },
-                    image,
-                    focus_policy: FocusPolicy::Pass,
-                    ..Default::default()
-                });
-            });
-            hover_tip.hovered = true;
-        } else if interaction != Interaction::Hovered && hover_tip.hovered {
-            cmd.entity(entity).despawn_descendants();
-            hover_tip.hovered = false;
-        }
-        if hover_tip.hovered && !hover_tip.tooltip_shown {
-            if let Ok(info) = items.get(hover_tip.tip_owner) {
-                cmd.entity(entity).with_children(|cb| {
-                    insert_tooltip(
-                        cb.spawn_empty(),
-                        info,
-                        &inventory_ui_assets.font,
-                        inventory_display_options.tile_size,
-                        x_first_half,
-                        y_first_half,
-                    );
-                });
-            } else {
-                bevy::log::error!(
-                    "Item entity must have ItemUiTextInfo present in order to show a tooltip."
-                );
-            }
-            hover_tip.tooltip_shown = true;
-        } else if !hover_tip.hovered && hover_tip.tooltip_shown {
-            hover_tip.tooltip_shown = false;
-        }
+pub(crate) fn on_ui_hover_out(
+    out: On<PointerOut>,
+    mut cmd: Commands,
+    mut hover_tips: Query<&mut UiHoverTip>,
+) {
+    let entity = out.entity;
+    let Ok(mut hover_tip) = hover_tips.get_mut(entity) else {
+        return;
+    };
+    if hover_tip.hovered {
+        cmd.entity(entity).despawn_related::<Children>();
+        hover_tip.hovered = false;
     }
 }
 
-pub(crate) fn ui_click_item_equip<I: ItemType>(
-    interactive_equipables: Query<(&Interaction, &Equipable)>,
+pub(crate) fn on_click_item_equip<I: ItemType>(
+    click: On<PointerClick>,
+    equipables: Query<&Equipable>,
     mut actors: Query<(&mut Inventory, &mut Equipment<I>)>,
     items: Query<&I>,
 ) {
-    for (interaction, equipable) in interactive_equipables.iter() {
-        if *interaction == Interaction::Clicked {
-            if let Ok((mut inventory, mut equipment)) = actors.get_mut(equipable.actor) {
-                let item_type = if let Ok(item_type) = items.get(equipable.item) {
-                    item_type
-                } else {
-                    bevy::log::error!("item with no type");
-                    continue;
-                };
-                if inventory.take(equipable.item) {
-                    if !equipment.add(equipable.item, item_type) {
-                        let mut swap_done = false;
-                        let some_item_entity = if let Some((_, entity)) =
-                            equipment.iter_some().find(|((it, _), _)| item_type == it)
-                        {
-                            Some(entity)
-                        } else {
-                            None
-                        };
-                        if let Some(entity) = some_item_entity {
-                            if equipment.take(entity)
-                                && inventory.add(entity)
-                                && equipment.add(equipable.item, item_type)
-                            {
-                                swap_done = true;
-                            }
-                        }
-                        if !swap_done {
-                            inventory.add(equipable.item);
-                            bevy::log::info!("could not equip item placing back into inventory");
-                        }
-                    }
-                } else {
-                    bevy::log::error!("Equipable Item not in inventory.");
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(equipable) = equipables.get(click.entity) else {
+        return;
+    };
+    if let Ok((mut inventory, mut equipment)) = actors.get_mut(equipable.actor) {
+        let Ok(item_type) = items.get(equipable.item) else {
+            bevy::log::error!("item with no type");
+            return;
+        };
+        if inventory.take(equipable.item) {
+            if !equipment.add(equipable.item, item_type) {
+                let mut swap_done = false;
+                let some_item_entity = equipment
+                    .iter_some()
+                    .find(|((it, _), _)| item_type == it)
+                    .map(|(_, entity)| entity);
+                if let Some(entity) = some_item_entity
+                    && equipment.take(entity)
+                    && inventory.add(entity)
+                    && equipment.add(equipable.item, item_type)
+                {
+                    swap_done = true;
+                }
+                if !swap_done {
+                    inventory.add(equipable.item);
+                    bevy::log::info!("could not equip item placing back into inventory");
                 }
             }
+        } else {
+            bevy::log::error!("Equipable Item not in inventory.");
         }
     }
 }
 
-pub(crate) fn ui_click_item_unequip<I: ItemType>(
-    interactive_unequipables: Query<(&Interaction, &Unequipable)>,
+pub(crate) fn on_click_item_unequip<I: ItemType>(
+    click: On<PointerClick>,
+    unequipables: Query<&Unequipable>,
     mut actors: Query<(&mut Inventory, &mut Equipment<I>)>,
-    mut drop_writer: EventWriter<ItemDropEvent>,
+    mut drop_writer: MessageWriter<ItemDropEvent>,
 ) {
-    for (interaction, unequipable) in interactive_unequipables.iter() {
-        if *interaction == Interaction::Clicked {
-            if let Ok((mut inventory, mut equipment)) = actors.get_mut(unequipable.actor) {
-                if equipment.take(unequipable.item) {
-                    if !inventory.add(unequipable.item) {
-                        drop_writer.send(ItemDropEvent {
-                            droper: unequipable.actor,
-                            item: unequipable.item,
-                        });
-                        bevy::log::info!(
-                            "could not place unequiped item into inventory. dropping it."
-                        );
-                    }
-                } else {
-                    bevy::log::error!("Unequipable Item not in Equipment.");
-                }
+    if click.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(unequipable) = unequipables.get(click.entity) else {
+        return;
+    };
+    if let Ok((mut inventory, mut equipment)) = actors.get_mut(unequipable.actor) {
+        if equipment.take(unequipable.item) {
+            if !inventory.add(unequipable.item) {
+                drop_writer.write(ItemDropEvent {
+                    droper: unequipable.actor,
+                    item: unequipable.item,
+                });
+                bevy::log::info!("could not place unequiped item into inventory. dropping it.");
             }
+        } else {
+            bevy::log::error!("Unequipable Item not in Equipment.");
         }
     }
 }
@@ -475,105 +433,93 @@ pub(crate) fn append_world_hovertip(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn world_hovertip_interaction(
     mut cmd: Commands,
-    windows: Res<Windows>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    hover_map: Option<Res<HoverMap>>,
+    ui_nodes: Query<(), With<Node>>,
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_ui_assets: Res<InventoryUiAssets>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     mut no_ui_things: Query<(&GlobalTransform, &UiTextInfo, &mut WorldHoverTip), Without<Node>>,
 ) {
-    let (cam2d, cam2d_transform) = cameras_2d.single();
-    let window = if let RenderTarget::Window(id) = cam2d.target {
-        windows.get(id)
-    } else {
-        windows.get_primary()
-    };
-    let window = if let Some(window) = window {
-        window
-    } else {
-        bevy::log::error!("could not get any window in world_hovertip_interaction");
+    let Ok((cam2d, cam2d_transform)) = cameras_2d.single() else {
         return;
     };
-    let cursor_position = window.cursor_position();
-    let window_size = Vec2::new(window.width(), window.height());
+    let Ok(window) = windows.single() else {
+        return;
+    };
 
-    // TODO: show a paged tooltip when more then
-    // one item at the same hover position
+    let hovering_ui = hover_map.is_some_and(|map| {
+        map.values()
+            .any(|hits| hits.keys().any(|&entity| ui_nodes.contains(entity)))
+    });
+
+    let cursor_world_pos = if hovering_ui {
+        None
+    } else {
+        window
+            .cursor_position()
+            .and_then(|pos| cam2d.viewport_to_world_2d(cam2d_transform, pos).ok())
+    };
+
+    let tile_size = inventory_display_options.tile_size;
+    let extents = tile_size / 2.0;
+
+    // TODO: show a paged tooltip when more than one item at the same hover position
     for (transform, info, mut hover_tip) in no_ui_things.iter_mut() {
-        let is_hovered = if let Some(cursor_screen_pos) = cursor_position {
-            // NOTE: cursor_world_pos compute stolen from https://bevy-cheatbook.github.io/cookbook/cursor2world.html
-            let cursor_world_pos = (cam2d_transform.compute_matrix()
-                * cam2d.projection_matrix().inverse())
-            .project_point3(((cursor_screen_pos / window_size) * 2.0 - Vec2::ONE).extend(-1.0));
-
-            let thing_pos = transform.affine().translation.truncate();
-            let extents = inventory_display_options.tile_size / 2.0;
+        let thing_pos = transform.translation().truncate();
+        let is_hovered = cursor_world_pos.is_some_and(|cursor_pos| {
             let min = thing_pos - extents;
             let max = thing_pos + extents;
-
-            (min.x..max.x).contains(&cursor_world_pos.x)
-                && (min.y..max.y).contains(&cursor_world_pos.y)
-        } else {
-            false
-        };
-
-        let ui_screen_pos = transform.affine().translation.truncate()
-            - cam2d_transform.affine().translation.truncate()
-            + (window_size / 2.)
-            - (inventory_display_options.tile_size / 2.);
-
-        let x_first_half = ui_screen_pos.x < window.width() / 2.;
-        let y_first_half = ui_screen_pos.y < window.height() / 2.;
+            (min.x..max.x).contains(&cursor_pos.x) && (min.y..max.y).contains(&cursor_pos.y)
+        });
 
         if is_hovered && !hover_tip.hovered {
-            let image = inventory_ui_assets.hover_cursor_image.clone().into();
+            let Ok(viewport_pos) =
+                cam2d.world_to_viewport(cam2d_transform, transform.translation())
+            else {
+                continue;
+            };
+            let ui_left = viewport_pos.x - extents;
+            let ui_top = viewport_pos.y - extents;
+            let x_first_half = viewport_pos.x < window.width() / 2.0;
+            let y_first_half = viewport_pos.y < window.height() / 2.0;
+
             let id = cmd
-                .spawn(ImageBundle {
-                    style: Style {
-                        size: Size::new(
-                            Val::Px(inventory_display_options.tile_size),
-                            Val::Px(inventory_display_options.tile_size),
-                        ),
+                .spawn((
+                    Node {
+                        width: Val::Px(tile_size),
+                        height: Val::Px(tile_size),
                         position_type: PositionType::Absolute,
-                        position: UiRect {
-                            left: Val::Px(ui_screen_pos.x),
-                            bottom: Val::Px(ui_screen_pos.y),
-                            ..default()
-                        },
+                        left: Val::Px(ui_left),
+                        top: Val::Px(ui_top),
                         ..default()
                     },
-                    image,
-                    focus_policy: FocusPolicy::Pass,
-                    ..Default::default()
+                    ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
+                    GlobalZIndex(99),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|cb| {
+                    insert_tooltip(
+                        cb.spawn_empty(),
+                        info,
+                        &inventory_ui_assets.font,
+                        tile_size,
+                        x_first_half,
+                        y_first_half,
+                    );
                 })
                 .id();
 
             hover_tip.tip_entity = Some(id);
             hover_tip.hovered = true;
         } else if !is_hovered && hover_tip.hovered {
-            if let Some(entity) = hover_tip.tip_entity {
-                cmd.entity(entity).despawn_recursive();
-                hover_tip.tip_entity = None;
+            if let Some(entity) = hover_tip.tip_entity.take() {
+                cmd.entity(entity).despawn();
             }
             hover_tip.hovered = false;
-        }
-        if hover_tip.hovered && !hover_tip.tooltip_shown {
-            if let Some(tip_entity) = hover_tip.tip_entity {
-                cmd.entity(tip_entity).with_children(|cb| {
-                    insert_tooltip(
-                        cb.spawn_empty(),
-                        info,
-                        &inventory_ui_assets.font,
-                        inventory_display_options.tile_size,
-                        x_first_half,
-                        !y_first_half,
-                    );
-                });
-            }
-            hover_tip.tooltip_shown = true;
-        } else if !hover_tip.hovered && hover_tip.tooltip_shown {
-            hover_tip.tooltip_shown = false;
         }
     }
 }
@@ -586,73 +532,69 @@ fn insert_tooltip(
     x_first_half: bool,
     y_first_half: bool,
 ) {
-    ec.insert(NodeBundle {
-        z_index: ZIndex::Global(100),
-        style: Style {
+    ec.insert((
+        GlobalZIndex(100),
+        Node {
             flex_wrap: FlexWrap::Wrap,
             flex_direction: FlexDirection::Row,
-            min_size: Size::new(Val::Px(128.), Val::Auto),
-            max_size: Size::new(Val::Px(256.), Val::Auto),
+            min_width: Val::Px(128.0),
+            max_width: Val::Px(256.0),
             position_type: PositionType::Absolute,
-            position: UiRect {
-                top: if y_first_half {
-                    Val::Px(tile_size)
-                } else {
-                    Val::Undefined
-                },
-                bottom: if !y_first_half {
-                    Val::Px(tile_size)
-                } else {
-                    Val::Undefined
-                },
-                right: if !x_first_half {
-                    Val::Px(tile_size)
-                } else {
-                    Val::Undefined
-                },
-                left: if x_first_half {
-                    Val::Px(tile_size)
-                } else {
-                    Val::Undefined
-                },
+            top: if y_first_half {
+                Val::Px(tile_size)
+            } else {
+                Val::Auto
+            },
+            bottom: if !y_first_half {
+                Val::Px(tile_size)
+            } else {
+                Val::Auto
+            },
+            right: if !x_first_half {
+                Val::Px(tile_size)
+            } else {
+                Val::Auto
+            },
+            left: if x_first_half {
+                Val::Px(tile_size)
+            } else {
+                Val::Auto
             },
             ..default()
         },
-        background_color: Color::rgba(0.015, 0.04, 0.025, 0.96).into(),
-        ..default()
-    })
+        BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
+        Pickable::IGNORE,
+    ))
     .with_children(|cb| {
-        cb.spawn(TextBundle {
-            style: Style {
+        cb.spawn((
+            Node {
                 margin: UiRect::all(Val::Px(4.0)),
                 ..default()
             },
-            text: Text::from_section(
-                info.name.as_str(),
-                TextStyle {
-                    font: font.clone(),
-                    font_size: 24.0,
-                    color: Color::WHITE,
-                },
-            ),
-            ..default()
-        });
+            Text::new(info.name.as_str()),
+            TextFont {
+                font: font.clone().into(),
+                font_size: FontSize::Px(9.0),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+            Pickable::IGNORE,
+        ));
         for (title, description) in info.titles_descriptions.iter() {
-            cb.spawn(TextBundle {
-                style: Style {
+            cb.spawn((
+                Node {
                     margin: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
-                text: Text::from_section(
-                    format!("{}: {}", title, description),
-                    TextStyle {
-                        font: font.clone(),
-                        font_size: 18.0,
-                        color: Color::WHITE,
-                    },
-                ),
-                ..default()
-            });
+                Text::new(format!("{}: {}", title, description)),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: FontSize::Px(6.5),
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+                Pickable::IGNORE,
+            ));
         }
     });
 }

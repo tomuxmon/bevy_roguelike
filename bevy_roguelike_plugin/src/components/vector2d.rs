@@ -29,7 +29,7 @@ impl From<IVec2> for Vector2D {
     }
 }
 impl Display for Vector2D {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+    fn fmt<'a>(&self, f: &mut Formatter<'a>) -> fmt::Result {
         write!(f, "({}, {})", self.x, self.y)
     }
 }

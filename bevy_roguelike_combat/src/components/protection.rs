@@ -1,5 +1,5 @@
 use super::{AttributeType, Attributes, DamageKind, LinearFormula};
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, fmt::Display, hash::Hash};
 
@@ -12,7 +12,6 @@ use std::{fmt::Debug, fmt::Display, hash::Hash};
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
@@ -28,7 +27,7 @@ impl<K: DamageKind, A: AttributeType> Protect<K, A> {
     }
 }
 impl<K: DamageKind, A: AttributeType> Display for Protect<K, A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         // TODO: also write formula if present
         write!(f, "{} +{}", self.kind, self.amount)
     }
@@ -44,7 +43,6 @@ impl<K: DamageKind, A: AttributeType> Display for Protect<K, A> {
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
@@ -64,7 +62,7 @@ impl<K: DamageKind, A: AttributeType> Protection<K, A> {
     }
 }
 impl<K: DamageKind, A: AttributeType> Display for Protection<K, A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(
             f,
             "{}",

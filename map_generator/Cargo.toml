@@ -1,9 +1,9 @@
 [package]
 name = "map_generator"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-rand = "~0.8"
-glam = "~0.22"
-line_drawing = "~1.0"
+rand.workspace = true
+glam.workspace = true
+line_drawing.workspace = true

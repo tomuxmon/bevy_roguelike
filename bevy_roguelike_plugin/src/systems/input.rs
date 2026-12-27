@@ -1,7 +1,7 @@
 use crate::{components::*, events::*, resources::RogueMap};
 use bevy::{
+    platform::collections::{HashMap, HashSet},
     prelude::*,
-    utils::{HashMap, HashSet},
 };
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemPickUpEvent, ItemType};
 use bevy_roguelike_combat::RogueRng;
@@ -10,37 +10,37 @@ use map_generator::*;
 use rand::prelude::*;
 
 pub fn input_player<I: ItemType>(
-    keys: Res<Input<KeyCode>>,
+    keys: Res<ButtonInput<KeyCode>>,
     players: Query<(Entity, &TurnState, &Inventory, &Equipment<I>), With<MovingPlayer>>,
-    mut act_writer: EventWriter<ActEvent>,
-    mut pick_up_writer: EventWriter<ItemPickUpEvent>,
-    mut drop_writer: EventWriter<ItemDropEvent>,
+    mut act_writer: MessageWriter<ActEvent>,
+    mut pick_up_writer: MessageWriter<ItemPickUpEvent>,
+    mut drop_writer: MessageWriter<ItemDropEvent>,
 ) {
     for (id, _, inv, eqv) in players
         .iter()
         .filter(|(_, ts, _, _)| **ts == TurnState::Act)
     {
-        let delta = if keys.just_pressed(KeyCode::Up) {
+        let delta = if keys.just_pressed(KeyCode::ArrowUp) {
             IVec2::new(0, 1)
-        } else if keys.just_pressed(KeyCode::Down) {
+        } else if keys.just_pressed(KeyCode::ArrowDown) {
             IVec2::new(0, -1)
-        } else if keys.just_pressed(KeyCode::Left) {
+        } else if keys.just_pressed(KeyCode::ArrowLeft) {
             IVec2::new(-1, 0)
-        } else if keys.just_pressed(KeyCode::Right) {
+        } else if keys.just_pressed(KeyCode::ArrowRight) {
             IVec2::new(1, 0)
-        } else if keys.just_pressed(KeyCode::Space) || keys.pressed(KeyCode::Z) {
+        } else if keys.just_pressed(KeyCode::Space) || keys.pressed(KeyCode::KeyZ) {
             IVec2::new(0, 0) // stay put - skip turn
         } else if keys.just_pressed(KeyCode::Comma) {
-            pick_up_writer.send(ItemPickUpEvent { picker: id });
+            pick_up_writer.write(ItemPickUpEvent { picker: id });
             IVec2::new(0, 0) // still stay put - skip turn
-        } else if keys.just_pressed(KeyCode::D) {
+        } else if keys.just_pressed(KeyCode::KeyD) {
             if let Some(ee) = inv.iter_some().last() {
-                drop_writer.send(ItemDropEvent {
+                drop_writer.write(ItemDropEvent {
                     droper: id,
                     item: ee,
                 });
             } else if let Some((_, ee)) = eqv.iter_some().last() {
-                drop_writer.send(ItemDropEvent {
+                drop_writer.write(ItemDropEvent {
                     droper: id,
                     item: ee,
                 });
@@ -49,7 +49,7 @@ pub fn input_player<I: ItemType>(
         } else {
             return;
         };
-        act_writer.send(ActEvent { id, delta });
+        act_writer.write(ActEvent { id, delta });
     }
 }
 
@@ -69,8 +69,8 @@ pub fn input_fov_rand(
     >,
     items: Query<&Vector2D, With<RogueItemType>>,
     actors_all: Query<(&Vector2D, &Team)>,
-    mut act_writer: EventWriter<ActEvent>,
-    mut pick_up_writer: EventWriter<ItemPickUpEvent>,
+    mut act_writer: MessageWriter<ActEvent>,
+    mut pick_up_writer: MessageWriter<ItemPickUpEvent>,
     map: Res<RogueMap>,
 ) {
     let team_pt: HashMap<_, _> = actors_all.iter().map(|(p, t)| (**p, *t)).collect();
@@ -95,13 +95,13 @@ pub fn input_fov_rand(
         let mut distance_last = ((fov.radius + 1) * (fov.radius + 1)) as f32;
         let mut pt_move_target = None;
         for pt_visible in fov.tiles_visible.iter() {
-            if let Some(other_team) = team_pt.get(pt_visible) {
-                if *other_team != *team {
-                    let distance = pt_visible.as_vec2().distance_squared(pt.as_vec2());
-                    if distance < distance_last {
-                        pt_move_target = Some(*pt_visible);
-                        distance_last = distance;
-                    }
+            if let Some(other_team) = team_pt.get(pt_visible)
+                && *other_team != *team
+            {
+                let distance = pt_visible.as_vec2().distance_squared(pt.as_vec2());
+                if distance < distance_last {
+                    pt_move_target = Some(*pt_visible);
+                    distance_last = distance;
                 }
             }
         }
@@ -124,7 +124,7 @@ pub fn input_fov_rand(
         let mut delta = IVec2::new(0, 0);
         if let Some(tgt) = pt_move_target {
             if item_dest && distance_last < 1.1 {
-                pick_up_writer.send(ItemPickUpEvent { picker: id });
+                pick_up_writer.write(ItemPickUpEvent { picker: id });
             }
             if let Some((x, y)) = WalkGrid::new((pt.x, pt.y), (tgt.x, tgt.y)).take(2).last() {
                 let dest = IVec2::new(x, y);
@@ -135,8 +135,8 @@ pub fn input_fov_rand(
                 }
             }
         } else {
-            delta = deltas[rng.gen_range(0..deltas.len())];
+            delta = deltas[rng.random_range(0..deltas.len())];
         }
-        act_writer.send(ActEvent { id, delta });
+        act_writer.write(ActEvent { id, delta });
     }
 }

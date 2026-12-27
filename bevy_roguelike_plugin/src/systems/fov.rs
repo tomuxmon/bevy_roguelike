@@ -2,7 +2,7 @@ use crate::{
     components::*,
     resources::{MapOptions, RogueMap},
 };
-use bevy::{prelude::*, utils::HashSet};
+use bevy::{platform::collections::HashSet, prelude::*};
 use bevy_roguelike_combat::{ActionPoints, HitPoints};
 use line_drawing::{BresenhamCircle, Supercover};
 use map_generator::*;
@@ -10,7 +10,7 @@ use map_generator::*;
 #[allow(clippy::type_complexity)]
 pub fn field_of_view_set_visibility(
     players: Query<&FieldOfView, With<MovingPlayer>>,
-    mut visibles: Query<(
+    visibles: Query<(
         &Vector2D,
         &Children,
         Option<&ActionPoints<RogueAttributeType>>,
@@ -25,25 +25,29 @@ pub fn field_of_view_set_visibility(
     map_options: Res<MapOptions>,
 ) {
     for fov in players.iter() {
-        visibles.for_each_mut(|(pt, children, cp, hp)| {
-            let is_revealed = fov.tiles_revealed.contains(pt);
-            let is_visible = fov.tiles_visible.contains(pt);
+        for (pt, children, cp, hp) in visibles.iter() {
+            let is_revealed = fov.tiles_revealed.contains(&**pt);
+            let is_visible = fov.tiles_visible.contains(&**pt);
             let is_ambient = cp.is_none();
             let hp_percent = hp.map(|h| h.percent()).unwrap_or(1.);
             for c in children.iter() {
-                if let Ok((mut s, mut t, mut v, h)) = visible_children.get_mut(*c) {
+                if let Ok((mut s, mut t, mut v, h)) = visible_children.get_mut(c) {
                     let is_hud_hp = h.is_some();
-                    v.is_visible =
-                        (hp_percent != 1. || !is_hud_hp) && is_visible || is_ambient && is_revealed;
+                    let should_show = (hp_percent != 1. || !is_hud_hp) && is_visible
+                        || is_ambient && is_revealed;
+                    *v = if should_show {
+                        Visibility::Visible
+                    } else {
+                        Visibility::Hidden
+                    };
                     if !is_hud_hp {
                         s.color = if is_visible && is_revealed {
                             Color::WHITE
                         } else {
-                            Color::rgb(0.65, 0.65, 0.65)
+                            Color::srgb(0.65, 0.65, 0.65)
                         };
                     } else {
-                        s.color.set_g(hp_percent);
-                        s.color.set_r(1. - hp_percent);
+                        s.color = Color::srgb(1. - hp_percent, hp_percent, 0.0);
 
                         if let Some(size) = s.custom_size {
                             let x = map_options.tile_size * hp_percent;
@@ -54,7 +58,7 @@ pub fn field_of_view_set_visibility(
                     }
                 }
             }
-        });
+        }
     }
 }
 
@@ -62,7 +66,7 @@ pub fn field_of_view_recompute(
     mut actors: Query<(&Vector2D, &mut FieldOfView)>,
     map: Res<RogueMap>,
 ) {
-    actors.par_for_each_mut(16, |(pt, mut fov)| {
+    actors.par_iter_mut().for_each(|(pt, mut fov)| {
         if !fov.is_dirty {
             return;
         }

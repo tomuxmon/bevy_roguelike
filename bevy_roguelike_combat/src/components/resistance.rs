@@ -1,20 +1,10 @@
 use super::DamageKind;
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, fmt::Display, hash::Hash};
 
 #[derive(
-    Debug,
-    Default,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Component,
-    Reflect,
-    FromReflect,
-    Serialize,
-    Deserialize,
+    Debug, Default, Clone, PartialEq, Eq, Hash, Component, Reflect, Serialize, Deserialize,
 )]
 #[reflect(Component)]
 pub struct Resist<K: DamageKind> {
@@ -23,14 +13,12 @@ pub struct Resist<K: DamageKind> {
     pub percent: u8,
 }
 impl<K: DamageKind> Display for Resist<K> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(f, "{} +{}", self.kind, self.percent)
     }
 }
 
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Component, Reflect, FromReflect, Serialize, Deserialize,
-)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Resistance<K: DamageKind> {
     /// defines resistance in percents per damage kind.
@@ -49,7 +37,7 @@ impl<K: DamageKind> Resistance<K> {
     }
 }
 impl<K: DamageKind> Display for Resistance<K> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(
             f,
             "{}",

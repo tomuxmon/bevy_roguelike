@@ -1,7 +1,7 @@
 use bevy::{
+    platform::collections::HashMap,
     prelude::*,
-    reflect::{FromReflect, GetTypeRegistration},
-    utils::HashMap,
+    reflect::{FromReflect, GetTypeRegistration, TypePath, Typed},
 };
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, fmt::Display, hash::Hash, iter::Sum, ops::Add};
@@ -16,12 +16,14 @@ pub trait AttributeType:
     + Default
     + Reflect
     + FromReflect
+    + Typed
+    + TypePath
     + GetTypeRegistration
     + IntoEnumIterator
 {
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Component, Reflect, FromReflect, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Attributes<A: AttributeType> {
     pub list: HashMap<A, u8>,
@@ -57,7 +59,7 @@ impl<A: AttributeType> Sum for Attributes<A> {
     }
 }
 impl<A: AttributeType> Display for Attributes<A> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(
             f,
             "{}",

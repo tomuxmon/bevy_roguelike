@@ -1,6 +1,7 @@
 use super::MutableQuality;
 use super::Quality;
 use crate::components::*;
+use crate::resources::Ring;
 use crate::resources::*;
 use bevy::ecs::system::EntityCommands;
 use bevy::prelude::*;
@@ -110,11 +111,11 @@ fn insert_enchantment(
 }
 
 fn insert_render(ecmd: &mut EntityCommands, asset_server: AssetServer, render: &ItemRenderInfo) {
-    let texture = asset_server.load(render.texture_path.as_str());
+    let texture = asset_server.load(render.texture_path.clone());
     ecmd.insert((
         Name::new(render.name.clone()),
         UiRenderInfo {
-            image: texture.clone().into(),
+            image: texture.clone(),
         },
         RenderInfo {
             texture,
@@ -124,7 +125,7 @@ fn insert_render(ecmd: &mut EntityCommands, asset_server: AssetServer, render: &
     ));
     if let Some(path_equiped) = render.texture_equiped_path.clone() {
         ecmd.insert(RenderInfoEquiped {
-            texture: asset_server.load(path_equiped.as_str()),
+            texture: asset_server.load(path_equiped),
             z: 4.,
         });
     }

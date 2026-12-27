@@ -1,4 +1,4 @@
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use bevy_roguelike_combat::DamageKind;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
@@ -14,7 +14,6 @@ use std::fmt::Display;
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
@@ -38,7 +37,7 @@ pub enum RogueDamageKind {
 impl DamageKind for RogueDamageKind {}
 
 impl Display for RogueDamageKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
         write!(f, "{:?}", self)
     }
 }

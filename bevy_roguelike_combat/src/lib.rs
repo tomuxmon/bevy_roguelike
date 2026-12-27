@@ -1,6 +1,6 @@
 pub use components::*;
 pub use events::*;
-pub use plugin::RoguelikeCombatPlugin;
+pub use plugin::{CombatSet, RoguelikeCombatPlugin};
 pub use rng::RogueRng;
 
 mod components;

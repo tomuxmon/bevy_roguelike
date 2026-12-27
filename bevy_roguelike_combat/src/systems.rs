@@ -31,25 +31,25 @@ pub fn attributes_update_hit_points<K: DamageKind, A: AttributeType>(
 
 pub fn spend_ap<A: AttributeType>(
     mut actors: Query<&mut ActionPoints<A>>,
-    mut ap_reader: EventReader<SpendAPEvent>,
-    mut action_completed_writer: EventWriter<ActionCompletedEvent>,
+    mut ap_reader: MessageReader<SpendAPEvent>,
+    mut action_completed_writer: MessageWriter<ActionCompletedEvent>,
 ) {
-    for e in ap_reader.iter() {
-        if let Ok(mut ap) = actors.get_mut(e.id) {
-            if ap.current_minus(e.amount) < ap.turn_ready_to_act() {
-                action_completed_writer.send(ActionCompletedEvent { id: e.id });
-            }
+    for e in ap_reader.read() {
+        if let Ok(mut ap) = actors.get_mut(e.id)
+            && ap.current_minus(e.amount) < ap.turn_ready_to_act()
+        {
+            action_completed_writer.write(ActionCompletedEvent { id: e.id });
         }
     }
 }
 
 pub fn idle_rest<A: AttributeType>(
     mut actors: Query<(&mut HitPoints<A>, &ActionPoints<A>)>,
-    mut idle_reader: EventReader<IdleEvent>,
-    mut ap_spend_writer: EventWriter<SpendAPEvent>,
+    mut idle_reader: MessageReader<IdleEvent>,
+    mut ap_spend_writer: MessageWriter<SpendAPEvent>,
 ) {
-    for e in idle_reader.iter() {
-        ap_spend_writer.send(SpendAPEvent::new(e.id, AP_IDLE_COST_DEFAULT));
+    for e in idle_reader.read() {
+        ap_spend_writer.write(SpendAPEvent::new(e.id, AP_IDLE_COST_DEFAULT));
         if let Ok((mut hp, ap)) = actors.get_mut(e.id) {
             let ratio = AP_IDLE_COST_DEFAULT as f32 / ap.turn_ready_to_act() as f32;
             hp.regen_ratio(ratio);
@@ -60,12 +60,12 @@ pub fn idle_rest<A: AttributeType>(
 pub fn attack<K: DamageKind, A: AttributeType>(
     attackers: Query<&StatsComputed<K, A>>,
     defenders: Query<(&StatsComputed<K, A>, &ActionPoints<A>)>,
-    mut attack_reader: EventReader<AttackEvent>,
-    mut ap_spend_writer: EventWriter<SpendAPEvent>,
-    mut damage_writer: EventWriter<DamageHitPointsEvent>,
+    mut attack_reader: MessageReader<AttackEvent>,
+    mut ap_spend_writer: MessageWriter<SpendAPEvent>,
+    mut damage_writer: MessageWriter<DamageHitPointsEvent>,
     mut rng: ResMut<RogueRng>,
 ) {
-    for e in attack_reader.iter() {
+    for e in attack_reader.read() {
         let attacker_stats = if let Ok(attacker) = attackers.get(e.attacker) {
             attacker
         } else {
@@ -92,14 +92,14 @@ pub fn attack<K: DamageKind, A: AttributeType>(
 
         let rng = &mut *rng;
 
-        let damage = &attacker_stats.damage[rng.gen_range(0..attacker_stats.damage.len())];
+        let damage = &attacker_stats.damage[rng.random_range(0..attacker_stats.damage.len())];
 
         // TODO: spawn attack animation (based on damage.kind)
         // spawn event?
 
         // NOTE: attacker should spend AP regardles of outcome
         let attack_cost = damage.hit_cost.compute(&attacker_stats.attributes);
-        ap_spend_writer.send(SpendAPEvent::new(e.attacker, attack_cost));
+        ap_spend_writer.write(SpendAPEvent::new(e.attacker, attack_cost));
         log::trace!("attacking with cost {}", attack_cost);
 
         // NOTE: negative AP is ok as long as we are close to zero (not reaching i16::MIN).
@@ -114,7 +114,7 @@ pub fn attack<K: DamageKind, A: AttributeType>(
             if evaded {
                 // TODO: spawn evade animation (MISS on the enemy)
                 // spawn event?
-                ap_spend_writer.send(SpendAPEvent::new(e.defender, evade_cost));
+                ap_spend_writer.write(SpendAPEvent::new(e.defender, evade_cost));
                 log::trace!("attack evaded with cost {}", evade_cost);
                 return;
             } else {
@@ -131,7 +131,7 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                 if blocked {
                     // TODO: spawn block animation
                     // spawn event?
-                    ap_spend_writer.send(SpendAPEvent::new(e.defender, block_cost));
+                    ap_spend_writer.write(SpendAPEvent::new(e.defender, block_cost));
                     log::trace!("attack blocked with cost {}", block_cost);
                     return;
                 }
@@ -176,7 +176,7 @@ pub fn attack<K: DamageKind, A: AttributeType>(
 
         true_damage = (true_damage as f32 * (1. - resist)) as i32;
 
-        damage_writer.send(DamageHitPointsEvent {
+        damage_writer.write(DamageHitPointsEvent {
             defender: e.defender,
             amount: true_damage as u16,
         });
@@ -187,15 +187,15 @@ pub fn attack<K: DamageKind, A: AttributeType>(
 
 pub fn damage_hit_points<A: AttributeType>(
     mut actors: Query<&mut HitPoints<A>>,
-    mut damage_reader: EventReader<DamageHitPointsEvent>,
-    mut death_writer: EventWriter<DeathEvent>,
+    mut damage_reader: MessageReader<DamageHitPointsEvent>,
+    mut death_writer: MessageWriter<DeathEvent>,
 ) {
-    for e in damage_reader.iter() {
+    for e in damage_reader.read() {
         if let Ok(mut hp) = actors.get_mut(e.defender) {
             if hp.is_alive() {
                 hp.apply(-(e.amount as i16));
                 if !hp.is_alive() {
-                    death_writer.send(DeathEvent { actor: e.defender });
+                    death_writer.write(DeathEvent { actor: e.defender });
                 }
             } else {
                 //TODO: still receives damage  --> trigger overkill
