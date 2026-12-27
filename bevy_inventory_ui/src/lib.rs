@@ -91,7 +91,7 @@ pub struct InventoryDisplayToggleEvent {
 pub(crate) struct UiHoverTip {
     pub(crate) hovered: bool,
     /// could be any entity having UiTextInfo
-    pub(crate) tip_owner: Entity,
+    tip_owner: Entity,
 }
 impl UiHoverTip {
     pub fn new(tip_owner: Entity) -> Self {
@@ -106,7 +106,7 @@ impl UiHoverTip {
 pub(crate) struct WorldHoverTip {
     pub(crate) hovered: bool,
     /// ui entity that is actually displaying tip
-    pub(crate) tip_entity: Option<Entity>,
+    tip_entity: Option<Entity>,
 }
 
 #[derive(Debug, Clone, Component)]
@@ -118,14 +118,14 @@ pub struct UiTextInfo {
 // TODO: move to bevy_inventory lib
 #[derive(Debug, Clone, Component)]
 pub struct Equipable {
-    pub(crate) actor: Entity,
-    pub(crate) item: Entity,
+    actor: Entity,
+    item: Entity,
 }
 // TODO: move to bevy_inventory lib
 #[derive(Debug, Clone, Component)]
 pub struct Unequipable {
-    pub(crate) actor: Entity,
-    pub(crate) item: Entity,
+    actor: Entity,
+    item: Entity,
 }
 
 pub trait ItemTypeUiImage<I: ItemType>: Resource {
