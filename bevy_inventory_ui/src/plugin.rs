@@ -1,16 +1,19 @@
 use std::marker::PhantomData;
 
 use crate::{
-    draggable_ui::{ui_apply_drag_pos, ui_drag_interaction},
+    draggable_ui::on_ui_drag,
     systems::{
-        append_world_hovertip, equipment_update, inventory_update, toggle_inventory_open,
-        ui_click_item_equip, ui_click_item_unequip, ui_hovertip_interaction,
+        append_world_hovertip, equipment_update, inventory_update, on_click_item_equip,
+        on_click_item_unequip, on_ui_hover_out, on_ui_hover_over, toggle_inventory_open,
         world_hovertip_interaction,
     },
     InventoryDisplayToggleEvent, ItemTypeUiImage,
 };
-use bevy::{ecs::schedule::StateData, prelude::*};
+use bevy::prelude::*;
 use bevy_inventory::{ItemDropEvent, ItemPickUpEvent, ItemType};
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InventoryUiSet;
 
 pub struct InventoryUiPlugin<S, I: ItemType, T: ItemTypeUiImage<I>> {
     pub state_running: S,
@@ -18,33 +21,31 @@ pub struct InventoryUiPlugin<S, I: ItemType, T: ItemTypeUiImage<I>> {
     pub phantom_2: PhantomData<T>,
 }
 
-impl<S: StateData, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin<S, I, T> {
+impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin<S, I, T> {
     fn build(&self, app: &mut App) {
-        app.add_system_to_stage(CoreStage::First, ui_drag_interaction)
-            .add_system_set(
-                SystemSet::on_update(self.state_running.clone())
-                    .label("inventory_ui")
-                    .with_system(ui_apply_drag_pos)
-                    .with_system(append_world_hovertip)
-                    .with_system(toggle_inventory_open::<I>)
-                    .with_system(
-                        equipment_update::<I, T>
-                            .after(ui_click_item_equip::<I>)
-                            .after(ui_click_item_unequip::<I>),
-                    )
-                    .with_system(
-                        inventory_update::<I>
-                            .after(ui_click_item_equip::<I>)
-                            .after(ui_click_item_unequip::<I>),
-                    )
-                    .with_system(ui_hovertip_interaction::<I>)
-                    .with_system(world_hovertip_interaction)
-                    .with_system(ui_click_item_equip::<I>)
-                    .with_system(ui_click_item_unequip::<I>),
+        app.configure_sets(
+            Update,
+            InventoryUiSet.run_if(in_state(self.state_running.clone())),
+        )
+        .add_systems(
+            Update,
+            (
+                append_world_hovertip,
+                toggle_inventory_open::<I>,
+                equipment_update::<I, T>,
+                inventory_update::<I>,
+                world_hovertip_interaction,
             )
-            .add_event::<InventoryDisplayToggleEvent>()
-            .add_event::<ItemPickUpEvent>()
-            .add_event::<ItemDropEvent>();
+                .in_set(InventoryUiSet),
+        )
+        .add_observer(on_ui_drag)
+        .add_observer(on_click_item_equip::<I>)
+        .add_observer(on_click_item_unequip::<I>)
+        .add_observer(on_ui_hover_over::<I>)
+        .add_observer(on_ui_hover_out)
+        .add_message::<InventoryDisplayToggleEvent>()
+        .add_message::<ItemPickUpEvent>()
+        .add_message::<ItemDropEvent>();
 
         bevy::log::info!("Loaded InventoryUiPlugin Plugin");
     }

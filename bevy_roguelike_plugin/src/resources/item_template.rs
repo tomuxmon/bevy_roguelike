@@ -1,11 +1,10 @@
 use crate::components::{RogueAttributeType, RogueDamageKind};
-use bevy::reflect::TypeUuid;
+use bevy::prelude::*;
 use bevy_roguelike_combat::*;
 use serde::{Deserialize, Serialize};
 
 // TODO: each item should define possible artifact bonuses
-#[derive(Serialize, Deserialize, TypeUuid)]
-#[uuid = "5621d397-fbc8-4216-b1d8-3d90743338e8"]
+#[derive(Asset, TypePath, Serialize, Deserialize)]
 pub enum ItemTemplate {
     Weapon(Weapon),
     Shield(Shield),

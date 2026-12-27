@@ -1,4 +1,4 @@
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use bevy_roguelike_combat::DamageKind;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
@@ -14,7 +14,6 @@ use std::fmt::Display;
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]

@@ -86,7 +86,7 @@ pub fn item_fill_text_info<I: ItemType>(
 #[allow(clippy::type_complexity)]
 pub fn pick_up_items<I: ItemType>(
     mut cmd: Commands,
-    mut pick_up_item_reader: EventReader<ItemPickUpEvent>,
+    mut pick_up_item_reader: MessageReader<ItemPickUpEvent>,
     mut actors: Query<(&Vector2D, &mut Inventory, &mut Equipment<I>)>,
     items: Query<
         (Entity, &Vector2D, &I, &Children),
@@ -97,14 +97,14 @@ pub fn pick_up_items<I: ItemType>(
         ),
     >,
 ) {
-    for e in pick_up_item_reader.iter() {
+    for e in pick_up_item_reader.read() {
         if let Ok((actor_pt, mut inventory, mut equipment)) = actors.get_mut(e.picker) {
             for (item_entity, _, item_type, children) in
                 items.iter().filter(|(_, pt, _, _)| **pt == *actor_pt)
             {
                 if equipment.add(item_entity, item_type) || inventory.add(item_entity) {
                     for c in children.iter() {
-                        cmd.entity(*c).despawn_recursive();
+                        cmd.entity(c).despawn();
                     }
                     cmd.entity(item_entity)
                         .remove::<Vector2D>()
@@ -119,14 +119,14 @@ pub fn pick_up_items<I: ItemType>(
 
 pub fn drop_item<I: ItemType>(
     mut cmd: Commands,
-    mut drop_reader: EventReader<ItemDropEvent>,
+    mut drop_reader: MessageReader<ItemDropEvent>,
     mut actors: Query<(&Vector2D, &mut Inventory, &mut Equipment<I>)>,
 ) {
-    for e in drop_reader.iter() {
-        if let Ok((pt, mut inventory, mut equipment)) = actors.get_mut(e.droper) {
-            if inventory.take(e.item) || equipment.take(e.item) {
-                cmd.entity(e.item).insert(*pt);
-            }
+    for e in drop_reader.read() {
+        if let Ok((pt, mut inventory, mut equipment)) = actors.get_mut(e.droper)
+            && (inventory.take(e.item) || equipment.take(e.item))
+        {
+            cmd.entity(e.item).insert(*pt);
         }
     }
 }
@@ -170,7 +170,7 @@ pub fn equip_owned_remove<I: ItemType>(
 
 #[allow(clippy::type_complexity)]
 pub fn toggle_inventory_open_event_send<I: ItemType>(
-    keys: Res<Input<KeyCode>>,
+    keys: Res<ButtonInput<KeyCode>>,
     players: Query<
         Entity,
         (
@@ -179,12 +179,12 @@ pub fn toggle_inventory_open_event_send<I: ItemType>(
             With<Inventory>,
         ),
     >,
-    mut inventory_toggle_writer: EventWriter<InventoryDisplayToggleEvent>,
+    mut inventory_toggle_writer: MessageWriter<InventoryDisplayToggleEvent>,
 ) {
-    if !keys.just_pressed(KeyCode::I) {
+    if !keys.just_pressed(KeyCode::KeyI) {
         return;
     }
-    if let Ok(player) = players.get_single() {
-        inventory_toggle_writer.send(InventoryDisplayToggleEvent { actor: player });
+    if let Ok(player) = players.single() {
+        inventory_toggle_writer.write(InventoryDisplayToggleEvent { actor: player });
     }
 }

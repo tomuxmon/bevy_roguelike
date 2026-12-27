@@ -5,15 +5,16 @@ pub mod systems;
 
 use crate::components::*;
 use crate::events::*;
-use bevy::ecs::schedule::StateData;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::asset::LoadedFolder;
+use bevy::asset::RecursiveDependencyLoadState;
 use bevy::log;
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::utils::HashSet;
+use bevy::state::state::FreelyMutableState;
 use bevy_common_assets::ron::RonAssetPlugin;
-use bevy_inventory_ui::InventoryUiAssets;
-use bevy_inventory_ui::InventoryUiPlugin;
+use bevy_inventory_ui::{InventoryUiAssets, InventoryUiPlugin, InventoryUiSet};
 use bevy_roguelike_combat::*;
-use bevy_tweening::TweeningPlugin;
 use map_generator::*;
 use rand::prelude::*;
 use resources::*;
@@ -31,6 +32,15 @@ use systems::turns::*;
 
 // TODO: review all `as T` casting
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum RoguelikeSet {
+    Prep,
+    Input,
+    Action,
+    PostAction,
+    Render,
+}
+
 pub struct RoguelikePlugin<T> {
     /// Asset loading happens in this state. When it finishes it transitions to [`RoguelikePlugin::state_construct`]
     pub state_asset_load: T,
@@ -38,32 +48,27 @@ pub struct RoguelikePlugin<T> {
     pub state_running: T,
 }
 
-pub trait StateNext: StateData {
+pub trait StateNext: States + FreelyMutableState {
     fn next(&self) -> Option<Self>;
 }
-pub trait StateSetNext {
-    fn set_next(&mut self);
-}
-impl<T: StateNext> StateSetNext for State<T> {
-    fn set_next(&mut self) {
-        let current = self.current();
 
-        if let Some(next) = current.next() {
-            bevy::log::info!("transitioning state from {:?} to {:?}", current, next);
-            // TODO: investigate why only transition from Construct to InGame fails:
-            // TODO: change back to self.set()
-            // Attempted to queue a state change, but there was already a state queued.
-            if let Err(error) = self.overwrite_set(next) {
-                bevy::log::error!("Error setting next state. {}", error);
-            }
-        } else {
-            bevy::log::error!("no next state for {:?}.", current);
-        }
+fn transition_next<T: StateNext>(state: &State<T>, next_state: &mut NextState<T>) {
+    let current = state.get();
+    if let Some(next) = current.next() {
+        bevy::log::info!("transitioning state from {:?} to {:?}", current, next);
+        next_state.set(next);
+    } else {
+        bevy::log::error!("no next state for {:?}.", current);
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource, Default)]
-pub struct AssetsLoading(pub Vec<HandleUntyped>);
+pub struct AssetsLoading(pub Option<Handle<LoadedFolder>>);
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Resource, Default)]
+pub struct AssetsLoading(pub Vec<UntypedHandle>);
 
 #[derive(Resource, Debug)]
 pub struct MapEntities {
@@ -72,102 +77,116 @@ pub struct MapEntities {
     items_id: Entity,
 }
 
-// TODO: instead of after / before  use labels: https://bevy-cheatbook.github.io/programming/system-order.html#labels
-
 impl<T: StateNext> Plugin for RoguelikePlugin<T> {
     fn build(&self, app: &mut App) {
-        app.add_plugin(TweeningPlugin {})
-            .add_plugin(InventoryUiPlugin::<_, RogueItemType, InventoryAssets> {
-                state_running: self.state_running.clone(),
-                phantom_1: PhantomData {},
-                phantom_2: PhantomData {},
-            })
-            .add_plugin(
-                RoguelikeCombatPlugin::<_, RogueDamageKind, RogueAttributeType> {
-                    state_running: self.state_running.clone(),
-                    phantom_1: PhantomData {},
-                    phantom_2: PhantomData {},
-                },
+        let running = self.state_running.clone();
+        app.add_plugins((
+            InventoryUiPlugin::<_, RogueItemType, InventoryAssets> {
+                state_running: running.clone(),
+                phantom_1: PhantomData,
+                phantom_2: PhantomData,
+            },
+            RoguelikeCombatPlugin::<_, RogueDamageKind, RogueAttributeType> {
+                state_running: running.clone(),
+                phantom_1: PhantomData,
+                phantom_2: PhantomData,
+            },
+            RonAssetPlugin::<ItemTemplate>::new(&["item.ron"]),
+            RonAssetPlugin::<ActorTemplate>::new(&["actor.ron"]),
+            RonAssetPlugin::<MapTheme>::new(&["maptheme.ron"]),
+            RonAssetPlugin::<InventoryTheme>::new(&["inventorytheme.ron"]),
+            RonAssetPlugin::<CombatSettings>::new(&["combat.ron"]),
+        ))
+        .init_resource::<AssetsLoading>()
+        .add_systems(Startup, (Self::rogue_setup, setup_camera))
+        .add_systems(
+            Update,
+            Self::check_assets_ready.run_if(in_state(self.state_asset_load.clone())),
+        )
+        .add_systems(OnEnter(self.state_construct.clone()), Self::create_map)
+        .configure_sets(
+            Update,
+            (
+                RoguelikeSet::Prep,
+                CombatSet::Prep,
+                RoguelikeSet::Input,
+                RoguelikeSet::Action,
+                CombatSet::Action,
+                CombatSet::PostAction,
+                RoguelikeSet::PostAction,
+                InventoryUiSet,
+                RoguelikeSet::Render,
             )
-            .add_plugin(RonAssetPlugin::<ItemTemplate>::new(&["item.ron"]))
-            .add_plugin(RonAssetPlugin::<ActorTemplate>::new(&["actor.ron"]))
-            .add_plugin(RonAssetPlugin::<MapTheme>::new(&["maptheme.ron"]))
-            .add_plugin(RonAssetPlugin::<InventoryTheme>::new(&[
-                "inventorytheme.ron",
-            ]))
-            .add_plugin(RonAssetPlugin::<CombatSettings>::new(&["combat.ron"]))
-            .insert_resource(AssetsLoading::default())
-            .add_startup_system(Self::rogue_setup)
-            .add_startup_system(setup_camera)
-            .add_system_set(
-                SystemSet::on_update(self.state_asset_load.clone())
-                    .with_system(Self::check_assets_ready),
+                .chain()
+                .run_if(in_state(running.clone())),
+        )
+        .add_systems(
+            Update,
+            (
+                apply_position_to_transform,
+                camera_set_focus_player,
+                field_of_view_recompute,
+                gather_action_points,
+                turn_end_now_gather,
+                stats_recompute::<RogueItemType>,
+                attributes_update_field_of_view,
+                field_of_view_set_visibility,
+                actors_fill_text_info,
+                item_fill_text_info::<RogueItemType>,
+                camera_focus_smooth,
+                camera_tween_step,
+                equip_owned_add::<RogueItemType>,
+                equip_owned_remove::<RogueItemType>,
+                toggle_inventory_open_event_send::<RogueItemType>,
             )
-            .add_system_set(
-                SystemSet::on_enter(self.state_construct.clone()).with_system(Self::create_map),
+                .in_set(RoguelikeSet::Prep),
+        )
+        .add_systems(
+            Update,
+            (input_player::<RogueItemType>, input_fov_rand).in_set(RoguelikeSet::Input),
+        )
+        .add_systems(
+            Update,
+            (act, try_move.after(act)).in_set(RoguelikeSet::Action),
+        )
+        .add_systems(
+            Update,
+            (
+                action_completed,
+                pick_up_items::<RogueItemType>,
+                drop_item::<RogueItemType>,
+                death_read::<RogueItemType>,
             )
-            .add_system_set_to_stage(
-                CoreStage::First,
-                SystemSet::on_update(self.state_running.clone())
-                    .with_system(apply_position_to_transform)
-                    .with_system(camera_set_focus_player)
-                    .with_system(field_of_view_recompute),
+                .in_set(RoguelikeSet::PostAction),
+        )
+        .add_systems(
+            Update,
+            (
+                render_body,
+                render_equiped_item::<RogueItemType>,
+                unrender_unequiped_items,
+                render_hud_health_bar,
             )
-            .add_system_set_to_stage(
-                CoreStage::PreUpdate,
-                SystemSet::on_update(self.state_running.clone())
-                    .with_system(gather_action_points)
-                    .with_system(turn_end_now_gather)
-                    .with_system(stats_recompute::<RogueItemType>)
-                    .with_system(attributes_update_field_of_view)
-                    .with_system(field_of_view_set_visibility)
-                    .with_system(actors_fill_text_info)
-                    .with_system(item_fill_text_info::<RogueItemType>)
-                    .with_system(camera_focus_smooth)
-                    .with_system(equip_owned_add::<RogueItemType>)
-                    .with_system(equip_owned_remove::<RogueItemType>)
-                    .with_system(toggle_inventory_open_event_send::<RogueItemType>),
-            )
-            .add_system_set_to_stage(
-                CoreStage::Update,
-                SystemSet::on_update(self.state_running.clone())
-                    .with_system(input_player::<RogueItemType>)
-                    .with_system(input_fov_rand)
-                    .with_system(render_body)
-                    .with_system(render_equiped_item::<RogueItemType>)
-                    .with_system(unrender_unequiped_items)
-                    .with_system(render_hud_health_bar)
-                    .with_system(act)
-                    .with_system(action_completed)
-                    .with_system(try_move.after(act)),
-            )
-            .add_system_set_to_stage(
-                CoreStage::PostUpdate,
-                SystemSet::on_update(self.state_running.clone())
-                    .with_system(pick_up_items::<RogueItemType>)
-                    .with_system(drop_item::<RogueItemType>)
-                    .with_system(death_read::<RogueItemType>),
-            )
-            .add_system_set(
-                SystemSet::on_exit(self.state_running.clone()).with_system(Self::cleanup_map),
-            )
-            .register_type::<Vector2D>()
-            .register_type::<RenderInfo>()
-            .register_type::<RenderInfoEquiped>()
-            .register_type::<MapTile>()
-            .register_type::<TurnState>()
-            .register_type::<Team>()
-            .register_type::<MovingPlayer>()
-            .register_type::<MovingRandom>()
-            .register_type::<MovingFovRandom>()
-            .register_type::<FieldOfView>()
-            .register_type::<FieldOfViewDirty>()
-            .register_type::<Quality>()
-            .register_type::<HashSet<IVec2>>()
-            .register_type::<Range<i32>>()
-            .add_event::<MoveEvent>()
-            .add_event::<ActEvent>()
-            .add_event::<CameraFocusEvent>();
+                .in_set(RoguelikeSet::Render),
+        )
+        .add_systems(OnExit(running), Self::cleanup_map)
+        .register_type::<Vector2D>()
+        .register_type::<RenderInfo>()
+        .register_type::<RenderInfoEquiped>()
+        .register_type::<MapTile>()
+        .register_type::<TurnState>()
+        .register_type::<Team>()
+        .register_type::<MovingPlayer>()
+        .register_type::<MovingRandom>()
+        .register_type::<MovingFovRandom>()
+        .register_type::<FieldOfView>()
+        .register_type::<FieldOfViewDirty>()
+        .register_type::<Quality>()
+        .register_type::<HashSet<IVec2>>()
+        .register_type::<Range<i32>>()
+        .add_message::<MoveEvent>()
+        .add_message::<ActEvent>()
+        .add_message::<CameraFocusEvent>();
 
         log::info!("Loaded Roguelike Plugin");
     }
@@ -175,63 +194,100 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
 
 impl<T: StateNext> RoguelikePlugin<T> {
     fn check_assets_ready(
-        mut commands: Commands,
         server: Res<AssetServer>,
-        loading: Res<AssetsLoading>,
-        mut state: ResMut<State<T>>,
+        loading: Option<Res<AssetsLoading>>,
+        state: Res<State<T>>,
+        mut next_state: ResMut<NextState<T>>,
     ) {
-        use bevy::asset::LoadState;
+        enum LoadProgress {
+            Loading,
+            Loaded,
+            Failed,
+        }
 
-        match server.get_group_load_state(loading.0.iter().map(|h| h.id)) {
-            LoadState::Failed => {
-                bevy::log::error!("Asset load failed. Check preceding warnings for more info. Transitioning to next state anyway (feeling adventurous).");
-                state.set_next();
+        let Some(loading) = loading else {
+            return;
+        };
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let progress = match loading
+            .0
+            .as_ref()
+            .map(|handle| server.recursive_dependency_load_state(handle.id()))
+        {
+            Some(RecursiveDependencyLoadState::Failed(_)) => LoadProgress::Failed,
+            Some(RecursiveDependencyLoadState::Loaded) => LoadProgress::Loaded,
+            _ => LoadProgress::Loading,
+        };
+
+        #[cfg(target_arch = "wasm32")]
+        let progress = if loading.0.iter().any(|h| {
+            matches!(
+                server.recursive_dependency_load_state(h.id()),
+                RecursiveDependencyLoadState::Failed(_)
+            )
+        }) {
+            LoadProgress::Failed
+        } else if loading
+            .0
+            .iter()
+            .all(|h| server.is_loaded_with_dependencies(h.id()))
+        {
+            LoadProgress::Loaded
+        } else {
+            LoadProgress::Loading
+        };
+
+        match progress {
+            LoadProgress::Failed => {
+                bevy::log::error!(
+                    "Asset load failed. Check preceding warnings for more info. Transitioning to next state anyway (feeling adventurous)."
+                );
+                transition_next(&state, &mut next_state);
             }
-            LoadState::Loaded => {
-                state.set_next();
-                commands.remove_resource::<AssetsLoading>();
-                // (note: if you don't have any other handles to the assets
-                // elsewhere, they will get unloaded after this)
+            LoadProgress::Loaded => {
+                transition_next(&state, &mut next_state);
             }
-            _ => {
+            LoadProgress::Loading => {
                 bevy::log::info!("loading assets...");
             }
         }
     }
 
     fn cleanup_map(map_id: Res<MapEntities>, mut cmd: Commands) {
-        cmd.entity(map_id.map_id).despawn_recursive();
-        cmd.entity(map_id.enemies_id).despawn_recursive();
+        cmd.entity(map_id.map_id).despawn();
+        cmd.entity(map_id.enemies_id).despawn();
         // TODO: leave player items
-        cmd.entity(map_id.items_id).despawn_recursive();
+        cmd.entity(map_id.items_id).despawn();
         cmd.remove_resource::<MapEntities>();
     }
 
     fn rogue_setup(
         asset_server: Res<AssetServer>,
-        mut state: ResMut<State<T>>,
+        state: Res<State<T>>,
+        mut next_state: ResMut<NextState<T>>,
         mut loading: ResMut<AssetsLoading>,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
-        match asset_server.load_folder("") {
-            Ok(handles) => loading.0.extend(handles),
-            Err(err) => bevy::log::error!("{}", err),
+        {
+            loading.0 = Some(asset_server.load_folder(""));
         }
         #[cfg(target_arch = "wasm32")]
         {
             let asset_files: Vec<&str> = vec_walk_dir::vec_walk_dir!("assets");
             for file in asset_files.into_iter() {
-                loading.0.push(asset_server.load_untyped(file));
+                loading.0.push(asset_server.load_untyped(file).untyped());
             }
         }
         // NOTE: transitioning from Setup to AssetLoad
-        state.set_next();
+        transition_next(&state, &mut next_state);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_map(
         mut cmd: Commands,
-        mut state: ResMut<State<T>>,
+        state: Res<State<T>>,
+        mut next_state: ResMut<NextState<T>>,
         map_options: Option<Res<MapOptions>>,
         asset_server: Res<AssetServer>,
         map_themes: Res<Assets<MapTheme>>,
@@ -248,11 +304,10 @@ impl<T: StateNext> RoguelikePlugin<T> {
 
         // max u64: 18_446_744_073_709_551_615
         // let mut rng = StdRng::seed_from_u64(54155745465);
-        let trng = thread_rng();
-        let mut rng = StdRng::from_rng(trng).expect("Could not construct StdRng using ThreadRng");
+        let mut rng = StdRng::from_rng(&mut rand::rng());
 
         let map_generator = RandomMapGenerator {};
-        let map = map_generator.gen(&mut rng, options.map_size);
+        let map = map_generator.generate(&mut rng, options.map_size);
         let info = MapInfo::from_map(&map, &mut rng);
 
         #[cfg(feature = "debug")]
@@ -269,40 +324,41 @@ impl<T: StateNext> RoguelikePlugin<T> {
         let inventory_themes: Vec<_> = inventory_themes.iter().map(|(_, it)| it).collect();
         bevy::log::info!("inventory theme count: {}", inventory_themes.len());
 
-        let inventory_theme = inventory_themes[rng.gen_range(0..inventory_themes.len())];
+        let inventory_theme = inventory_themes[rng.random_range(0..inventory_themes.len())];
         cmd.insert_resource(InventoryAssets {
-            slot: asset_server.load(inventory_theme.slot.as_str()),
-            head_wear: asset_server.load(inventory_theme.head_wear.as_str()),
-            body_wear: asset_server.load(inventory_theme.body_wear.as_str()),
-            main_hand_gear: asset_server.load(inventory_theme.main_hand_gear.as_str()),
-            off_hand_gear: asset_server.load(inventory_theme.off_hand_gear.as_str()),
-            finger_wear: asset_server.load(inventory_theme.finger_wear.as_str()),
-            neck_wear: asset_server.load(inventory_theme.neck_wear.as_str()),
-            feet_wear: asset_server.load(inventory_theme.feet_wear.as_str()),
+            slot: asset_server.load(inventory_theme.slot.clone()),
+            head_wear: asset_server.load(inventory_theme.head_wear.clone()),
+            body_wear: asset_server.load(inventory_theme.body_wear.clone()),
+            main_hand_gear: asset_server.load(inventory_theme.main_hand_gear.clone()),
+            off_hand_gear: asset_server.load(inventory_theme.off_hand_gear.clone()),
+            finger_wear: asset_server.load(inventory_theme.finger_wear.clone()),
+            neck_wear: asset_server.load(inventory_theme.neck_wear.clone()),
+            feet_wear: asset_server.load(inventory_theme.feet_wear.clone()),
         });
         cmd.insert_resource(InventoryUiAssets {
-            slot: asset_server.load(inventory_theme.slot.as_str()),
+            slot: asset_server.load(inventory_theme.slot.clone()),
             hover_cursor_image: asset_server.load("sprites/gui/tooltip/cursor.png"),
             font: asset_server.load("fonts/pixeled.ttf"),
         });
 
         let map_themes: Vec<_> = map_themes.iter().map(|(_, it)| it).collect();
-        let map_theme = map_themes[rng.gen_range(0..map_themes.len())];
+        let map_theme = map_themes[rng.random_range(0..map_themes.len())];
         let map_id = cmd
-            .spawn((SpatialBundle::default(), Name::new("RogueMap")))
+            .spawn((
+                Transform::default(),
+                Visibility::default(),
+                Name::new("RogueMap"),
+            ))
             .with_children(|rogue_map| {
                 for (pt, tile) in map.enumerate() {
-                    let texture = asset_server.load(
-                        match tile {
-                            Tile::Wall => {
-                                map_theme.wall[rng.gen_range(0..map_theme.wall.len())].clone()
-                            }
-                            Tile::Floor => {
-                                map_theme.floor[rng.gen_range(0..map_theme.floor.len())].clone()
-                            }
+                    let texture = asset_server.load(match tile {
+                        Tile::Wall => {
+                            map_theme.wall[rng.random_range(0..map_theme.wall.len())].clone()
                         }
-                        .as_str(),
-                    );
+                        Tile::Floor => {
+                            map_theme.floor[rng.random_range(0..map_theme.floor.len())].clone()
+                        }
+                    });
                     rogue_map.spawn((
                         Name::new(format!("Tile {}", pt)),
                         Vector2D::from(pt),
@@ -322,10 +378,14 @@ impl<T: StateNext> RoguelikePlugin<T> {
 
         let item_templates: Vec<_> = item_templates.iter().map(|(_, it)| it).collect();
         let items_id = cmd
-            .spawn((SpatialBundle::default(), Name::new("Items")))
+            .spawn((
+                Transform::default(),
+                Visibility::default(),
+                Name::new("Items"),
+            ))
             .with_children(|cb| {
                 for ipt in info.item_spawns.clone() {
-                    let template = item_templates[rng.gen_range(0..item_templates.len())];
+                    let template = item_templates[rng.random_range(0..item_templates.len())];
                     let quality = Quality::roll(&mut rng);
                     let mut ecmd = cb.spawn(Vector2D::from(ipt));
                     spawn_item(
@@ -363,11 +423,16 @@ impl<T: StateNext> RoguelikePlugin<T> {
 
         let actor_templates: Vec<_> = actor_templates.iter().map(|(_, it)| it).collect();
         let enemies_id = cmd
-            .spawn((SpatialBundle::default(), Name::new("Enemies")))
+            .spawn((
+                Transform::default(),
+                Visibility::default(),
+                Name::new("Enemies"),
+            ))
             .with_children(|enms| {
                 for mpt in info.monster_spawns.clone() {
-                    let monster_template = actor_templates[rng.gen_range(0..actor_templates.len())];
-                    let team_monster = 1 + rng.gen_range(2..4);
+                    let monster_template =
+                        actor_templates[rng.random_range(0..actor_templates.len())];
+                    let team_monster = 1 + rng.random_range(2..4);
                     enms.spawn((
                         Actor::new(
                             asset_server.clone(),
@@ -392,10 +457,13 @@ impl<T: StateNext> RoguelikePlugin<T> {
             items_id,
         });
 
-        state.set_next();
+        // Release folder/loading handles now that all RON assets have been consumed.
+        cmd.remove_resource::<AssetsLoading>();
+
+        transition_next(&state, &mut next_state);
     }
 }
 
 fn setup_camera(mut cmd: Commands) {
-    cmd.spawn(Camera2dBundle::default());
+    cmd.spawn(Camera2d);
 }

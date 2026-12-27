@@ -10,41 +10,32 @@ pub fn render_body(
 ) {
     for (rendity, pt, info) in renderables.iter() {
         cmd.entity(rendity)
-            .insert(SpatialBundle {
-                visibility: Visibility { is_visible: true },
-                transform: Transform::from_translation(
-                    map_options.to_world_position(**pt).extend(info.z),
-                ),
-                ..default()
-            })
+            .insert((
+                Visibility::Visible,
+                Transform::from_translation(map_options.to_world_position(**pt).extend(info.z)),
+            ))
             .with_children(|renderable| {
                 renderable.spawn((
                     Name::new("render"),
-                    SpriteBundle {
-                        sprite: Sprite {
-                            color: Color::WHITE,
-                            custom_size: Some(Vec2::splat(map_options.tile_size)),
-                            ..Default::default()
-                        },
-                        texture: info.texture.clone(),
-                        transform: Transform::from_xyz(0., 0., info.z + 0.1),
-                        ..Default::default()
+                    Sprite {
+                        color: Color::WHITE,
+                        custom_size: Some(Vec2::splat(map_options.tile_size)),
+                        image: info.texture.clone(),
+                        ..default()
                     },
+                    Transform::from_xyz(0., 0., info.z + 0.1),
                 ));
 
                 for cosmetic_texture in info.cosmetic_textures.iter() {
                     renderable.spawn((
                         Name::new("render cosmetic"),
-                        SpriteBundle {
-                            sprite: Sprite {
-                                color: Color::WHITE,
-                                custom_size: Some(Vec2::splat(map_options.tile_size)),
-                                ..Default::default()
-                            },
-                            texture: cosmetic_texture.clone(),
-                            transform: Transform::from_xyz(0., 0., info.z + 0.2),
-                            ..Default::default()
+                        Sprite {
+                            color: Color::WHITE,
+                            custom_size: Some(Vec2::splat(map_options.tile_size)),
+                            image: cosmetic_texture.clone(),
+                            ..default()
                         },
+                        Transform::from_xyz(0., 0., info.z + 0.2),
                     ));
                 }
             });
@@ -69,16 +60,13 @@ pub fn render_equiped_item<I: ItemType>(
                     .spawn((
                         Name::new("item render"),
                         EquipedRenderedItem { item: item_entity },
-                        SpriteBundle {
-                            sprite: Sprite {
-                                color: Color::WHITE,
-                                custom_size: Some(Vec2::splat(map_options.tile_size)),
-                                ..Default::default()
-                            },
-                            texture: info.texture.clone(),
-                            transform: Transform::from_xyz(0., 0., info.z + 0.1),
-                            ..Default::default()
+                        Sprite {
+                            color: Color::WHITE,
+                            custom_size: Some(Vec2::splat(map_options.tile_size)),
+                            image: info.texture.clone(),
+                            ..default()
                         },
+                        Transform::from_xyz(0., 0., info.z + 0.1),
                     ))
                     .id();
                 some_item_render_entity = Some(item_render_entity);
@@ -90,6 +78,7 @@ pub fn render_equiped_item<I: ItemType>(
         }
     }
 }
+
 pub fn unrender_unequiped_items(
     mut cmd: Commands,
     items: Query<(Entity, &EquipedRendition), Without<ItemEquipedOwned>>,
@@ -98,7 +87,7 @@ pub fn unrender_unequiped_items(
     for (item_entity, rendition) in items.iter() {
         cmd.entity(item_entity).remove::<EquipedRendition>();
         if renditions.get(rendition.item_render_entity).is_ok() {
-            cmd.entity(rendition.item_render_entity).despawn_recursive();
+            cmd.entity(rendition.item_render_entity).despawn();
         } else {
             // TODO: close inventory when actor is dead;
             bevy::log::info!("item render entity not found. could not despawn.");
@@ -119,19 +108,12 @@ pub fn render_hud_health_bar(
                 renderable.spawn((
                     Name::new("hud"),
                     HudHealthBar {},
-                    SpriteBundle {
-                        sprite: Sprite {
-                            color: Color::GREEN,
-                            custom_size: Some(Vec2::new(map_options.tile_size, height)),
-                            ..Default::default()
-                        },
-                        transform: Transform::from_xyz(
-                            0.,
-                            -map_options.tile_size / 2. + height / 2.,
-                            100.,
-                        ),
-                        ..Default::default()
+                    Sprite {
+                        color: Color::srgb(0.0, 1.0, 0.0),
+                        custom_size: Some(Vec2::new(map_options.tile_size, height)),
+                        ..default()
                     },
+                    Transform::from_xyz(0., -map_options.tile_size / 2. + height / 2., 100.),
                 ));
             });
     }

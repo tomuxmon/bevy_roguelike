@@ -18,11 +18,11 @@ pub fn expand_vec_walk_dir(input: syn::LitStr) -> syn::Result<TokenStream> {
             }
         })
     {
-        if let Ok(path) = path.strip_prefix(root.clone()) {
-            if let Some(str) = path.to_str() {
-                let lit = proc_macro2::Literal::string(str);
-                intermediate.push(quote! { v.push(#lit); });
-            }
+        if let Ok(path) = path.strip_prefix(root.clone())
+            && let Some(str) = path.to_str()
+        {
+            let lit = proc_macro2::Literal::string(str);
+            intermediate.push(quote! { v.push(#lit); });
         }
     }
     let intermediate = intermediate.into_iter().collect::<TokenStream>();

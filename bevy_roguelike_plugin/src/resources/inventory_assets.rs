@@ -1,11 +1,9 @@
 use crate::components::RogueItemType;
 use bevy::prelude::*;
-use bevy::reflect::TypeUuid;
 use bevy_inventory_ui::ItemTypeUiImage;
 use serde::{Deserialize, Serialize};
 
-#[derive(Resource, Serialize, Deserialize, TypeUuid)]
-#[uuid = "ea186dbc-8eb4-48c5-b1c3-40b980b5da8a"]
+#[derive(Asset, TypePath, Serialize, Deserialize)]
 pub struct InventoryTheme {
     pub slot: String,
     pub head_wear: String,
@@ -30,7 +28,7 @@ pub struct InventoryAssets {
 }
 
 impl ItemTypeUiImage<RogueItemType> for InventoryAssets {
-    fn get_image(&self, item_type: RogueItemType) -> UiImage {
+    fn get_image(&self, item_type: RogueItemType) -> Handle<Image> {
         match item_type {
             RogueItemType::MainHand => self.main_hand_gear.clone(),
             RogueItemType::OffHand => self.off_hand_gear.clone(),
@@ -40,6 +38,5 @@ impl ItemTypeUiImage<RogueItemType> for InventoryAssets {
             RogueItemType::Feet => self.feet_wear.clone(),
             RogueItemType::Finger => self.finger_wear.clone(),
         }
-        .into()
     }
 }

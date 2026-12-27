@@ -1,11 +1,10 @@
 use crate::components::*;
-use bevy::reflect::TypeUuid;
+use bevy::prelude::*;
 use bevy_inventory_ui::EquipmentDisplay;
 use bevy_roguelike_combat::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, TypeUuid)]
-#[uuid = "0c475ce2-2031-4259-9e22-6a8f3b94a1d1"]
+#[derive(Asset, TypePath, Serialize, Deserialize)]
 pub struct ActorTemplate {
     pub render: ActorRenderInfo,
     pub attributes: Attributes<RogueAttributeType>,

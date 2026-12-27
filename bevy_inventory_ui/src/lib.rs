@@ -1,13 +1,12 @@
 use bevy::{
-    ecs::system::Resource,
+    platform::collections::{hash_map::Iter, HashMap},
     prelude::*,
-    utils::{hashbrown::hash_map::Iter, HashMap},
 };
 use bevy_inventory::ItemType;
 use serde::{Deserialize, Serialize};
 
 pub use assets::InventoryUiAssets;
-pub use plugin::InventoryUiPlugin;
+pub use plugin::{InventoryUiPlugin, InventoryUiSet};
 
 mod assets;
 mod draggable_ui;
@@ -30,11 +29,11 @@ impl<I: ItemType> EquipmentDisplay<I> {
     pub fn new(list: Vec<(I, u8, Vec2)>) -> Self {
         let mut items = HashMap::default();
         for (t, i, r) in list {
-            items.entry((t, i)).insert(r);
+            items.insert((t, i), r);
         }
         Self { items }
     }
-    pub fn iter(&self) -> Iter<(I, u8), Vec2> {
+    pub fn iter(&self) -> Iter<'_, (I, u8), Vec2> {
         self.items.iter()
     }
 }
@@ -76,13 +75,13 @@ pub struct EquipmentDisplaySlot<I: ItemType> {
     pub is_dummy_rendered: bool,
 }
 
-/// specifies how to render stuff if it is placed in the inventory disply or equipment disply
+/// specifies how to render stuff if it is placed in the inventory display or equipment display
 #[derive(Default, Debug, Clone, Component)]
 pub struct UiRenderInfo {
-    pub image: UiImage,
+    pub image: Handle<Image>,
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Message)]
 pub struct InventoryDisplayToggleEvent {
     /// Entity ID of the actor wanting to toggle inventory display
     pub actor: Entity,
@@ -91,26 +90,23 @@ pub struct InventoryDisplayToggleEvent {
 #[derive(Debug, Clone, Component)]
 pub(crate) struct UiHoverTip {
     pub(crate) hovered: bool,
-    pub(crate) tooltip_shown: bool,
     /// could be any entity having UiTextInfo
-    /// This entity will be used to place hover tip as a child entity
-    tip_owner: Entity,
+    pub(crate) tip_owner: Entity,
 }
 impl UiHoverTip {
     pub fn new(tip_owner: Entity) -> Self {
         Self {
             hovered: false,
-            tooltip_shown: false,
             tip_owner,
         }
     }
 }
-#[derive(Debug,Default, Clone, Component)]
+
+#[derive(Debug, Default, Clone, Component)]
 pub(crate) struct WorldHoverTip {
     pub(crate) hovered: bool,
-    pub(crate) tooltip_shown: bool,
-    /// ui entity thet is actually displaying tip
-    tip_entity: Option<Entity>,
+    /// ui entity that is actually displaying tip
+    pub(crate) tip_entity: Option<Entity>,
 }
 
 #[derive(Debug, Clone, Component)]
@@ -122,16 +118,16 @@ pub struct UiTextInfo {
 // TODO: move to bevy_inventory lib
 #[derive(Debug, Clone, Component)]
 pub struct Equipable {
-    actor: Entity,
-    item: Entity,
+    pub(crate) actor: Entity,
+    pub(crate) item: Entity,
 }
 // TODO: move to bevy_inventory lib
 #[derive(Debug, Clone, Component)]
 pub struct Unequipable {
-    actor: Entity,
-    item: Entity,
+    pub(crate) actor: Entity,
+    pub(crate) item: Entity,
 }
 
 pub trait ItemTypeUiImage<I: ItemType>: Resource {
-    fn get_image(&self, item_type: I) -> UiImage;
+    fn get_image(&self, item_type: I) -> Handle<Image>;
 }

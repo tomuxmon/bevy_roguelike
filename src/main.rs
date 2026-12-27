@@ -2,8 +2,9 @@ use bevy::prelude::*;
 use bevy_inventory_ui::InventoryDisplayOptions;
 use bevy_roguelike_plugin::{resources::*, RoguelikePlugin, StateNext};
 
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
 pub enum AppState {
+    #[default]
     Setup,
     AssetLoad,
     Construct,
@@ -27,34 +28,32 @@ impl StateNext for AppState {
 
 fn main() {
     let mut app = App::new();
-    app.add_state_to_stage(CoreStage::First, AppState::Setup)
-        .add_state_to_stage(CoreStage::PreUpdate, AppState::Setup)
-        .add_state_to_stage(CoreStage::Update, AppState::Setup)
-        .add_state_to_stage(CoreStage::PostUpdate, AppState::Setup)
-        .add_state_to_stage(CoreStage::Last, AppState::Setup)
-        .insert_resource(ClearColor(Color::BLACK))
-        .add_plugins(
+    app.insert_resource(ClearColor(Color::BLACK))
+        .add_plugins((
             DefaultPlugins
                 .set(WindowPlugin {
-                    window: WindowDescriptor {
+                    primary_window: Some(Window {
                         title: "rogue bevy".to_string(),
-                        width: 1000.,
-                        height: 600.,
-                        ..Default::default()
-                    },
+                        resolution: (1000, 600).into(),
+                        ..default()
+                    }),
                     ..default()
                 })
                 .set(ImagePlugin::default_nearest()),
-        )
-        .add_plugin(RoguelikePlugin {
-            state_asset_load: AppState::AssetLoad,
-            state_construct: AppState::Construct,
-            state_running: AppState::InGame,
-        })
-        .add_startup_system(set_options);
+            RoguelikePlugin {
+                state_asset_load: AppState::AssetLoad,
+                state_construct: AppState::Construct,
+                state_running: AppState::InGame,
+            },
+        ))
+        .init_state::<AppState>()
+        .add_systems(Startup, set_options);
 
     #[cfg(feature = "debug")]
-    app.add_plugin(bevy_inspector_egui::WorldInspectorPlugin::new());
+    app.add_plugins((
+        bevy_inspector_egui::bevy_egui::EguiPlugin::default(),
+        bevy_inspector_egui::quick::WorldInspectorPlugin::new(),
+    ));
 
     app.run();
 }
@@ -64,5 +63,5 @@ fn set_options(mut cmd: Commands) {
         map_size: IVec2::new(80, 50),
         tile_size: 32.0,
     });
-    cmd.insert_resource(InventoryDisplayOptions { tile_size: 32.0 })
+    cmd.insert_resource(InventoryDisplayOptions { tile_size: 32.0 });
 }

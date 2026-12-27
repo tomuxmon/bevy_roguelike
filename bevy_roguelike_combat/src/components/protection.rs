@@ -1,5 +1,5 @@
 use super::{AttributeType, Attributes, DamageKind, LinearFormula};
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, fmt::Display, hash::Hash};
 
@@ -12,7 +12,6 @@ use std::{fmt::Debug, fmt::Display, hash::Hash};
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
@@ -44,7 +43,6 @@ impl<K: DamageKind, A: AttributeType> Display for Protect<K, A> {
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]

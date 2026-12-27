@@ -1,5 +1,5 @@
 use super::{AttributeType, Attributes};
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, hash::Hash};
 
@@ -12,7 +12,6 @@ use std::{fmt::Debug, hash::Hash};
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
@@ -39,7 +38,6 @@ impl<A: AttributeType> Multiplier<A> {
     Hash,
     Component,
     Reflect,
-    FromReflect,
     Serialize,
     Deserialize,
 )]
