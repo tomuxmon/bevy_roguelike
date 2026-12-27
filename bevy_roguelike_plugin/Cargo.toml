@@ -1,6 +1,6 @@
 [package]
 name = "bevy_roguelike_plugin"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 
 [features]
