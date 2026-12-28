@@ -173,7 +173,7 @@ pub(crate) fn inventory_update<I: ItemType>(
                         );
                     }
                 }
-            } else {
+            } else if slot.item.is_some() {
                 slot.item = None;
                 slot_cmd.despawn_related::<Children>();
             }
@@ -433,7 +433,19 @@ pub(crate) fn append_world_hovertip(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) fn on_world_hovertip_remove(
+    remove: On<Remove<WorldHoverTip>>,
+    mut cmd: Commands,
+    hover_tips: Query<&WorldHoverTip>,
+) {
+    if let Ok(hover_tip) = hover_tips.get(remove.entity)
+        && let Some(tip_entity) = hover_tip.tip_entity
+    {
+        cmd.entity(tip_entity).try_despawn();
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn world_hovertip_interaction(
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -442,7 +454,10 @@ pub(crate) fn world_hovertip_interaction(
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_ui_assets: Res<InventoryUiAssets>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
-    mut no_ui_things: Query<(&GlobalTransform, &UiTextInfo, &mut WorldHoverTip), Without<Node>>,
+    mut no_ui_things: Query<
+        (Option<&GlobalTransform>, Option<&UiTextInfo>, &mut WorldHoverTip),
+        Without<Node>,
+    >,
 ) {
     let Ok((cam2d, cam2d_transform)) = cameras_2d.single() else {
         return;
@@ -469,55 +484,59 @@ pub(crate) fn world_hovertip_interaction(
 
     // TODO: show a paged tooltip when more than one item at the same hover position
     for (transform, info, mut hover_tip) in no_ui_things.iter_mut() {
-        let thing_pos = transform.translation().truncate();
-        let is_hovered = cursor_world_pos.is_some_and(|cursor_pos| {
-            let min = thing_pos - extents;
-            let max = thing_pos + extents;
-            (min.x..max.x).contains(&cursor_pos.x) && (min.y..max.y).contains(&cursor_pos.y)
+        let hovered_target = transform.zip(info).filter(|(transform, _)| {
+            let thing_pos = transform.translation().truncate();
+            cursor_world_pos.is_some_and(|cursor_pos| {
+                let min = thing_pos - extents;
+                let max = thing_pos + extents;
+                (min.x..max.x).contains(&cursor_pos.x) && (min.y..max.y).contains(&cursor_pos.y)
+            })
         });
 
-        if is_hovered && !hover_tip.hovered {
-            let Ok(viewport_pos) =
-                cam2d.world_to_viewport(cam2d_transform, transform.translation())
-            else {
-                continue;
-            };
-            let ui_left = viewport_pos.x - extents;
-            let ui_top = viewport_pos.y - extents;
-            let x_first_half = viewport_pos.x < window.width() / 2.0;
-            let y_first_half = viewport_pos.y < window.height() / 2.0;
+        if let Some((transform, info)) = hovered_target {
+            if !hover_tip.hovered {
+                let Ok(viewport_pos) =
+                    cam2d.world_to_viewport(cam2d_transform, transform.translation())
+                else {
+                    continue;
+                };
+                let ui_left = viewport_pos.x - extents;
+                let ui_top = viewport_pos.y - extents;
+                let x_first_half = viewport_pos.x < window.width() / 2.0;
+                let y_first_half = viewport_pos.y < window.height() / 2.0;
 
-            let id = cmd
-                .spawn((
-                    Node {
-                        width: Val::Px(tile_size),
-                        height: Val::Px(tile_size),
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(ui_left),
-                        top: Val::Px(ui_top),
-                        ..default()
-                    },
-                    ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
-                    GlobalZIndex(99),
-                    Pickable::IGNORE,
-                ))
-                .with_children(|cb| {
-                    insert_tooltip(
-                        cb.spawn_empty(),
-                        info,
-                        &inventory_ui_assets.font,
-                        tile_size,
-                        x_first_half,
-                        y_first_half,
-                    );
-                })
-                .id();
+                let id = cmd
+                    .spawn((
+                        Node {
+                            width: Val::Px(tile_size),
+                            height: Val::Px(tile_size),
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(ui_left),
+                            top: Val::Px(ui_top),
+                            ..default()
+                        },
+                        ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
+                        GlobalZIndex(99),
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|cb| {
+                        insert_tooltip(
+                            cb.spawn_empty(),
+                            info,
+                            &inventory_ui_assets.font,
+                            tile_size,
+                            x_first_half,
+                            y_first_half,
+                        );
+                    })
+                    .id();
 
-            hover_tip.tip_entity = Some(id);
-            hover_tip.hovered = true;
-        } else if !is_hovered && hover_tip.hovered {
+                hover_tip.tip_entity = Some(id);
+                hover_tip.hovered = true;
+            }
+        } else if hover_tip.hovered {
             if let Some(entity) = hover_tip.tip_entity.take() {
-                cmd.entity(entity).despawn();
+                cmd.entity(entity).try_despawn();
             }
             hover_tip.hovered = false;
         }

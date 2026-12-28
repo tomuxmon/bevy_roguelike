@@ -4,8 +4,8 @@ use crate::{
     draggable_ui::on_ui_drag,
     systems::{
         append_world_hovertip, equipment_update, inventory_update, on_click_item_equip,
-        on_click_item_unequip, on_ui_hover_out, on_ui_hover_over, toggle_inventory_open,
-        world_hovertip_interaction,
+        on_click_item_unequip, on_ui_hover_out, on_ui_hover_over, on_world_hovertip_remove,
+        toggle_inventory_open, world_hovertip_interaction,
     },
     InventoryDisplayToggleEvent, ItemTypeUiImage,
 };
@@ -36,6 +36,7 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
                 inventory_update::<I>,
                 world_hovertip_interaction,
             )
+                .chain()
                 .in_set(InventoryUiSet),
         )
         .add_observer(on_ui_drag)
@@ -43,10 +44,323 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
         .add_observer(on_click_item_unequip::<I>)
         .add_observer(on_ui_hover_over::<I>)
         .add_observer(on_ui_hover_out)
+        .add_observer(on_world_hovertip_remove)
         .add_message::<InventoryDisplayToggleEvent>()
         .add_message::<ItemPickUpEvent>()
         .add_message::<ItemDropEvent>();
 
         bevy::log::info!("Loaded InventoryUiPlugin Plugin");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        assets::InventoryUiAssets, EquipmentDisplay, InventoryDisplayOptions,
+        InventoryDisplayOwner, UiHoverTip, UiRenderInfo, UiTextInfo, WorldHoverTip,
+    };
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerId};
+    use bevy::state::app::StatesPlugin;
+    use bevy::window::PrimaryWindow;
+    use bevy_inventory::{Equipment, Inventory};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
+    enum TestState {
+        #[default]
+        Running,
+    }
+
+    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component, Serialize, Deserialize)]
+    enum TestItemType {
+        #[default]
+        Weapon,
+    }
+    impl ItemType for TestItemType {}
+
+    #[derive(Resource, Default)]
+    struct TestItemImages;
+    impl ItemTypeUiImage<TestItemType> for TestItemImages {
+        fn get_image(&self, _item_type: TestItemType) -> Handle<Image> {
+            Handle::default()
+        }
+    }
+
+    fn setup_app() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<TestState>()
+            .insert_resource(InventoryDisplayOptions { tile_size: 32.0 })
+            .insert_resource(InventoryUiAssets {
+                slot: Handle::default(),
+                hover_cursor_image: Handle::default(),
+                font: Handle::default(),
+            })
+            .insert_resource(TestItemImages)
+            .add_plugins(InventoryUiPlugin::<TestState, TestItemType, TestItemImages> {
+                state_running: TestState::Running,
+                phantom_1: PhantomData,
+                phantom_2: PhantomData,
+            });
+
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+
+        let item = app
+            .world_mut()
+            .spawn((
+                TestItemType::Weapon,
+                UiRenderInfo::default(),
+                UiTextInfo {
+                    name: "Sword".to_string(),
+                    titles_descriptions: vec![("Damage".to_string(), "10".to_string())],
+                },
+            ))
+            .id();
+
+        let mut inventory = Inventory::with_capacity(4);
+        assert!(inventory.add(item));
+
+        let mut equipment = Equipment::<TestItemType>::default();
+        equipment.items.insert((TestItemType::Weapon, 0), None);
+
+        let actor = app
+            .world_mut()
+            .spawn((
+                EquipmentDisplay::<TestItemType>::default(),
+                equipment,
+                inventory,
+            ))
+            .id();
+
+        (app, actor, item)
+    }
+
+    #[test]
+    fn open_and_close_inventory_without_hover() {
+        let (mut app, actor, _item) = setup_app();
+
+        // Open inventory
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+        app.update();
+
+        // Close inventory
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+        app.update();
+    }
+
+    #[test]
+    fn open_hover_and_close_inventory() {
+        let (mut app, actor, _item) = setup_app();
+
+        // Open inventory
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+        app.update();
+
+        // Find the spawned item UI node with UiHoverTip
+        let item_ui = app
+            .world_mut()
+            .query_filtered::<Entity, With<UiHoverTip>>()
+            .single(app.world())
+            .expect("item UI entity should exist");
+
+        // Ensure UiGlobalTransform is present (normally added by UiPlugin)
+        app.world_mut()
+            .entity_mut(item_ui)
+            .insert(UiGlobalTransform::default());
+
+        // Trigger PointerOver
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1000,
+                    height: 600,
+                },
+                position: Vec2::new(100.0, 100.0),
+            },
+        );
+        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        app.world_mut().trigger(PointerOver {
+            pointer: pointer.clone(),
+            entity: item_ui,
+            hit: hit.clone(),
+        });
+        app.update();
+
+        assert!(
+            app.world().get::<UiHoverTip>(item_ui).unwrap().hovered,
+            "item UI should be hovered"
+        );
+
+        // Close inventory while hovered
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        // Simulate PointerOut next frame (as bevy_picking does)
+        app.world_mut().trigger(PointerOut {
+            pointer,
+            entity: item_ui,
+            hit,
+        });
+        app.update();
+
+        let remaining = app
+            .world_mut()
+            .query::<&InventoryDisplayOwner>()
+            .iter(app.world())
+            .count();
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn open_hover_equip_and_close_same_frame() {
+        let (mut app, actor, item) = setup_app();
+
+        // Open inventory
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        // Find the spawned item UI node (populated on the same frame now!)
+        let item_ui = app
+            .world_mut()
+            .query_filtered::<Entity, With<UiHoverTip>>()
+            .single(app.world())
+            .expect("item UI entity should exist immediately after opening");
+
+        app.world_mut()
+            .entity_mut(item_ui)
+            .insert(UiGlobalTransform::default());
+
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1000,
+                    height: 600,
+                },
+                position: Vec2::new(100.0, 100.0),
+            },
+        );
+        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+
+        // Hover over item
+        app.world_mut().trigger(PointerOver {
+            pointer: pointer.clone(),
+            entity: item_ui,
+            hit: hit.clone(),
+        });
+        app.update();
+
+        // Mutate inventory & equipment AND close inventory on the same frame
+        assert!(app.world_mut().get_mut::<Inventory>(actor).unwrap().take(item));
+        assert!(app
+            .world_mut()
+            .get_mut::<Equipment<TestItemType>>(actor)
+            .unwrap()
+            .add(item, &TestItemType::Weapon));
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        // Trigger PointerOut after close
+        app.world_mut().trigger(PointerOut {
+            pointer,
+            entity: item_ui,
+            hit,
+        });
+        app.update();
+
+        let remaining = app
+            .world_mut()
+            .query::<&InventoryDisplayOwner>()
+            .iter(app.world())
+            .count();
+        assert_eq!(remaining, 0);
+    }
+
+    fn spawn_hovered_world_entity(app: &mut App) -> (Entity, Entity) {
+        let tip_child = app.world_mut().spawn(Node::default()).id();
+        let tip_entity = app
+            .world_mut()
+            .spawn((Node::default(), GlobalZIndex(99)))
+            .add_child(tip_child)
+            .id();
+        let monster = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                UiTextInfo {
+                    name: "Goblin".to_string(),
+                    titles_descriptions: vec![],
+                },
+                WorldHoverTip {
+                    hovered: true,
+                    tip_entity: Some(tip_entity),
+                },
+            ))
+            .id();
+        (monster, tip_entity)
+    }
+
+    #[test]
+    fn world_hovertip_despawns_when_entity_killed() {
+        let (mut app, _actor, _item) = setup_app();
+        let (monster, tip_entity) = spawn_hovered_world_entity(&mut app);
+
+        assert!(app.world().get_entity(tip_entity).is_ok());
+
+        // Monster dies (despawned)
+        app.world_mut().despawn(monster);
+        app.update();
+
+        assert!(
+            app.world().get_entity(tip_entity).is_err(),
+            "hover tip outline/tooltip should be despawned when monster is despawned"
+        );
+    }
+
+    #[test]
+    fn world_hovertip_despawns_when_text_info_or_transform_removed() {
+        let (mut app, _actor, _item) = setup_app();
+        // Spawn a 2D camera so world_hovertip_interaction runs past its early return
+        app.world_mut()
+            .spawn((Camera2d, Camera::default(), GlobalTransform::default()));
+
+        let (monster, tip_a) = spawn_hovered_world_entity(&mut app);
+        let (ground_item, tip_b) = spawn_hovered_world_entity(&mut app);
+
+        // Monster leaves FOV (loses UiTextInfo), item is picked up (loses GlobalTransform)
+        app.world_mut().entity_mut(monster).remove::<UiTextInfo>();
+        app.world_mut()
+            .entity_mut(ground_item)
+            .remove::<GlobalTransform>();
+        app.update();
+
+        assert!(
+            app.world().get_entity(tip_a).is_err(),
+            "hover tip should be despawned when UiTextInfo is removed"
+        );
+        assert!(!app.world().get::<WorldHoverTip>(monster).unwrap().hovered);
+
+        assert!(
+            app.world().get_entity(tip_b).is_err(),
+            "hover tip should be despawned when GlobalTransform is removed"
+        );
+        assert!(
+            !app.world()
+                .get::<WorldHoverTip>(ground_item)
+                .unwrap()
+                .hovered
+        );
     }
 }
