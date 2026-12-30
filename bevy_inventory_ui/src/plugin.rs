@@ -21,6 +21,16 @@ pub struct InventoryUiPlugin<S, I: ItemType, T: ItemTypeUiImage<I>> {
     pub phantom_2: PhantomData<T>,
 }
 
+impl<S, I: ItemType, T: ItemTypeUiImage<I>> InventoryUiPlugin<S, I, T> {
+    pub fn new(state_running: S) -> Self {
+        Self {
+            state_running,
+            phantom_1: PhantomData,
+            phantom_2: PhantomData,
+        }
+    }
+}
+
 impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin<S, I, T> {
     fn build(&self, app: &mut App) {
         app.configure_sets(
@@ -99,11 +109,9 @@ mod tests {
                 font: Handle::default(),
             })
             .insert_resource(TestItemImages)
-            .add_plugins(InventoryUiPlugin::<TestState, TestItemType, TestItemImages> {
-                state_running: TestState::Running,
-                phantom_1: PhantomData,
-                phantom_2: PhantomData,
-            });
+            .add_plugins(InventoryUiPlugin::<TestState, TestItemType, TestItemImages>::new(
+                TestState::Running,
+            ));
 
         app.world_mut().spawn((Window::default(), PrimaryWindow));
 
@@ -362,5 +370,26 @@ mod tests {
                 .unwrap()
                 .hovered
         );
+    }
+
+    #[test]
+    fn toggle_event_after_invalid_actor_still_processes() {
+        let (mut app, actor, _item) = setup_app();
+        let invalid_actor = app.world_mut().spawn_empty().id();
+
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent {
+                actor: invalid_actor,
+            });
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        let opened = app
+            .world_mut()
+            .query::<&InventoryDisplayOwner>()
+            .iter(app.world())
+            .count();
+        assert_eq!(opened, 1);
     }
 }
