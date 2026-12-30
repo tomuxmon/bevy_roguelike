@@ -89,7 +89,6 @@ pub fn unrender_unequiped_items(
         if renditions.get(rendition.item_render_entity).is_ok() {
             cmd.entity(rendition.item_render_entity).despawn();
         } else {
-            // TODO: close inventory when actor is dead;
             bevy::log::info!("item render entity not found. could not despawn.");
         }
     }
@@ -97,17 +96,17 @@ pub fn unrender_unequiped_items(
 
 pub fn render_hud_health_bar(
     mut cmd: Commands,
-    renderables: Query<Entity, (With<HitPoints<RogueAttributeType>>, Without<HudHealthBar>)>,
+    renderables: Query<Entity, (With<HitPoints<RogueAttributeType>>, Without<HasHealthBar>)>,
     map_options: Res<MapOptions>,
 ) {
     for rendity in renderables.iter() {
         cmd.entity(rendity)
-            .insert(HudHealthBar {})
+            .insert(HasHealthBar)
             .with_children(|renderable| {
                 let height = map_options.tile_size / 16.;
                 renderable.spawn((
-                    Name::new("hud"),
-                    HudHealthBar {},
+                    Name::new("health bar"),
+                    HealthBar,
                     Sprite {
                         color: Color::srgb(0.0, 1.0, 0.0),
                         custom_size: Some(Vec2::new(map_options.tile_size, height)),

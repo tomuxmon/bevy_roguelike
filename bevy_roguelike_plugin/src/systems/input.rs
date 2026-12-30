@@ -45,9 +45,9 @@ pub fn input_player<I: ItemType>(
                     item: ee,
                 });
             }
-            return;
+            continue;
         } else {
-            return;
+            continue;
         };
         act_writer.write(ActEvent { id, delta });
     }
@@ -110,7 +110,7 @@ pub fn input_fov_rand(
         if pt_move_target.is_none() && !inv.is_full() {
             distance_last = ((fov.radius + 1) * (fov.radius + 1)) as f32;
             for pt_visible in fov.tiles_visible.iter() {
-                if let Some(pt) = item_pt.get(pt_visible) {
+                if item_pt.contains(pt_visible) {
                     let distance = pt_visible.as_vec2().distance_squared(pt.as_vec2());
                     if distance < distance_last {
                         item_dest = true;

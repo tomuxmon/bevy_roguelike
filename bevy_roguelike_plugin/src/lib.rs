@@ -30,8 +30,6 @@ use systems::map::*;
 use systems::render::*;
 use systems::turns::*;
 
-// TODO: review all `as T` casting
-
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RoguelikeSet {
     Prep,
@@ -249,7 +247,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 transition_next(&state, &mut next_state);
             }
             LoadProgress::Loading => {
-                bevy::log::info!("loading assets...");
+                bevy::log::trace!("loading assets...");
             }
         }
     }
@@ -257,7 +255,8 @@ impl<T: StateNext> RoguelikePlugin<T> {
     fn cleanup_map(map_id: Res<MapEntities>, mut cmd: Commands) {
         cmd.entity(map_id.map_id).despawn();
         cmd.entity(map_id.enemies_id).despawn();
-        // TODO: leave player items
+        // Carried/equipped items detach from `items_id` on pickup, so despawning `items_id`
+        // only cleans up items still lying on the map.
         cmd.entity(map_id.items_id).despawn();
         cmd.remove_resource::<MapEntities>();
     }
@@ -325,8 +324,12 @@ impl<T: StateNext> RoguelikePlugin<T> {
 
         let inventory_themes: Vec<_> = inventory_themes.iter().map(|(_, it)| it).collect();
         bevy::log::info!("inventory theme count: {}", inventory_themes.len());
-
-        let inventory_theme = inventory_themes[rng.random_range(0..inventory_themes.len())];
+        let Some(&inventory_theme) = (!inventory_themes.is_empty())
+            .then(|| &inventory_themes[rng.random_range(0..inventory_themes.len())])
+        else {
+            bevy::log::error!("no inventory themes loaded; aborting map creation");
+            return;
+        };
         cmd.insert_resource(InventoryAssets {
             slot: asset_server.load(inventory_theme.slot.clone()),
             head_wear: asset_server.load(inventory_theme.head_wear.clone()),
@@ -344,7 +347,16 @@ impl<T: StateNext> RoguelikePlugin<T> {
         });
 
         let map_themes: Vec<_> = map_themes.iter().map(|(_, it)| it).collect();
-        let map_theme = map_themes[rng.random_range(0..map_themes.len())];
+        let Some(&map_theme) = (!map_themes.is_empty())
+            .then(|| &map_themes[rng.random_range(0..map_themes.len())])
+        else {
+            bevy::log::error!("no map themes loaded; aborting map creation");
+            return;
+        };
+        if map_theme.wall.is_empty() || map_theme.floor.is_empty() {
+            bevy::log::error!("map theme is missing wall or floor textures; aborting map creation");
+            return;
+        }
         let map_id = cmd
             .spawn((
                 Transform::default(),
@@ -386,24 +398,25 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 Name::new("Items"),
             ))
             .with_children(|cb| {
-                for ipt in info.item_spawns.clone() {
-                    let template = item_templates[rng.random_range(0..item_templates.len())];
-                    let quality = Quality::roll(&mut rng);
-                    let mut ecmd = cb.spawn(Vector2D::from(ipt));
-                    spawn_item(
-                        &mut ecmd,
-                        asset_server.clone(),
-                        template,
-                        &quality,
-                        &mut rng,
-                    );
+                if item_templates.is_empty() {
+                    bevy::log::warn!("no item templates loaded; skipping item spawns");
+                } else {
+                    for &ipt in &info.item_spawns {
+                        let template = item_templates[rng.random_range(0..item_templates.len())];
+                        let quality = Quality::roll(&mut rng);
+                        let mut ecmd = cb.spawn(Vector2D::from(ipt));
+                        spawn_item(&mut ecmd, &asset_server, template, &quality, &mut rng);
+                    }
                 }
             })
             .id();
 
         let combat_settings: Vec<_> = combat_settings.iter().map(|(_, it)| it).collect();
         bevy::log::info!("combat settings count: {}", combat_settings.len());
-        let combat_settings = combat_settings[0];
+        let Some(&combat_settings) = combat_settings.first() else {
+            bevy::log::error!("no combat settings loaded; aborting map creation");
+            return;
+        };
 
         if let Some(player_template) =
             actor_templates.get(&asset_server.load("actors/human.actor.ron"))
@@ -411,7 +424,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
             let team_player = 1;
             cmd.spawn((
                 Actor::new(
-                    asset_server.clone(),
+                    &asset_server,
                     player_template,
                     combat_settings,
                     team_player,
@@ -431,20 +444,24 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 Name::new("Enemies"),
             ))
             .with_children(|enms| {
-                for mpt in info.monster_spawns.clone() {
-                    let monster_template =
-                        actor_templates[rng.random_range(0..actor_templates.len())];
-                    let team_monster = 1 + rng.random_range(2..4);
-                    enms.spawn((
-                        Actor::new(
-                            asset_server.clone(),
-                            monster_template,
-                            combat_settings,
-                            team_monster,
-                            mpt,
-                        ),
-                        MovingFovRandom {},
-                    ));
+                if actor_templates.is_empty() {
+                    bevy::log::warn!("no actor templates loaded; skipping enemy spawns");
+                } else {
+                    for &mpt in &info.monster_spawns {
+                        let monster_template =
+                            actor_templates[rng.random_range(0..actor_templates.len())];
+                        let team_monster = 1 + rng.random_range(2..4);
+                        enms.spawn((
+                            Actor::new(
+                                &asset_server,
+                                monster_template,
+                                combat_settings,
+                                team_monster,
+                                mpt,
+                            ),
+                            MovingFovRandom {},
+                        ));
+                    }
                 }
             })
             .id();
@@ -468,4 +485,178 @@ impl<T: StateNext> RoguelikePlugin<T> {
 
 fn setup_camera(mut cmd: Commands) {
     cmd.spawn(Camera2d);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_inventory::{Equipment, Inventory, ItemPickUpEvent};
+
+    #[test]
+    fn quality_roll_has_exact_expected_weights() {
+        let mut counts = [0usize; 5];
+        for roll in 0..100u8 {
+            match Quality::from_roll(roll) {
+                Quality::Broken => counts[0] += 1,
+                Quality::Damaged => counts[1] += 1,
+                Quality::Normal => counts[2] += 1,
+                Quality::Masterwork => counts[3] += 1,
+                Quality::Artifact => counts[4] += 1,
+            }
+        }
+        assert_eq!(counts, [5, 20, 50, 20, 5]);
+    }
+
+    #[test]
+    fn try_move_vacates_source_tile_for_subsequent_moves_same_frame() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<MoveEvent>()
+            .add_message::<SpendAPEvent>()
+            .add_systems(Update, try_move);
+
+        let actor_a = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(1, 1)),
+                Team::new(1),
+                FieldOfView::default(),
+            ))
+            .id();
+        let actor_b = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(0, 1)),
+                Team::new(1),
+                FieldOfView::default(),
+            ))
+            .id();
+
+        app.world_mut().write_message(MoveEvent {
+            actor: actor_a,
+            team: Team::new(1),
+            from: IVec2::new(1, 1),
+            to: IVec2::new(2, 1),
+        });
+        app.world_mut().write_message(MoveEvent {
+            actor: actor_b,
+            team: Team::new(1),
+            from: IVec2::new(0, 1),
+            to: IVec2::new(1, 1),
+        });
+        app.update();
+
+        assert_eq!(**app.world().get::<Vector2D>(actor_a).unwrap(), IVec2::new(2, 1));
+        assert_eq!(**app.world().get::<Vector2D>(actor_b).unwrap(), IVec2::new(1, 1));
+    }
+
+    #[test]
+    fn input_fov_rand_targets_closest_item_and_does_not_pickup_from_afar() {
+        let mut app = App::new();
+        let map = EmptyGenerator {}.generate(&mut StdRng::seed_from_u64(1), IVec2::new(20, 20));
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(RogueRng(StdRng::seed_from_u64(1)))
+            .insert_resource(RogueMap(map))
+            .add_message::<ActEvent>()
+            .add_message::<ItemPickUpEvent>()
+            .add_systems(Update, input_fov_rand);
+
+        let mut visible = HashSet::default();
+        for x in 1..15 {
+            visible.insert(IVec2::new(x, 5));
+        }
+
+        let actor = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(5, 5)),
+                Team::new(2),
+                TurnState::Act,
+                FieldOfView {
+                    radius: 10,
+                    tiles_visible: visible,
+                    tiles_revealed: HashSet::default(),
+                    is_dirty: false,
+                },
+                Inventory::with_capacity(4),
+                MovingFovRandom,
+            ))
+            .id();
+
+        // Far item to the right (+8) and closer item to the left (-3)
+        app.world_mut()
+            .spawn((Vector2D::from(IVec2::new(13, 5)), RogueItemType::MainHand));
+        app.world_mut()
+            .spawn((Vector2D::from(IVec2::new(2, 5)), RogueItemType::Head));
+
+        app.update();
+
+        let pickups: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ItemPickUpEvent>>()
+            .drain()
+            .collect();
+        assert!(
+            pickups.is_empty(),
+            "actor should not try to pick up an item 3 tiles away"
+        );
+
+        let acts: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ActEvent>>()
+            .drain()
+            .collect();
+        assert_eq!(acts.len(), 1);
+        assert_eq!(acts[0].id, actor);
+        assert_eq!(
+            acts[0].delta,
+            IVec2::new(-1, 0),
+            "actor should step toward closer item at (2, 5)"
+        );
+    }
+
+    #[test]
+    fn picked_up_item_survives_items_container_despawn() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<ItemPickUpEvent>()
+            .add_systems(Update, pick_up_items::<RogueItemType>);
+
+        let items_container = app.world_mut().spawn_empty().id();
+        let sprite_child = app.world_mut().spawn_empty().id();
+        let item = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(3, 3)),
+                RogueItemType::MainHand,
+                Transform::default(),
+                GlobalTransform::default(),
+                Visibility::Visible,
+                ChildOf(items_container),
+            ))
+            .add_child(sprite_child)
+            .id();
+
+        let picker = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(3, 3)),
+                Inventory::with_capacity(4),
+                Equipment::<RogueItemType>::default(),
+            ))
+            .id();
+
+        app.world_mut()
+            .write_message(ItemPickUpEvent { picker });
+        app.update();
+
+        assert!(app.world().get::<ChildOf>(item).is_none());
+        app.world_mut().despawn(items_container);
+        app.update();
+
+        assert!(
+            app.world().get_entity(item).is_ok(),
+            "picked-up item should survive map items container cleanup"
+        );
+    }
 }

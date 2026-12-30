@@ -1,4 +1,4 @@
-use crate::components::*;
+use crate::{components::*, MapEntities};
 use bevy::prelude::*;
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemPickUpEvent, ItemType};
 use bevy_inventory_ui::{EquipmentDisplay, InventoryDisplayToggleEvent, UiTextInfo};
@@ -65,7 +65,8 @@ pub fn item_fill_text_info<I: ItemType>(
                             .block_type
                             .iter()
                             .map(|p| format!("{}", p))
-                            .fold("".to_string(), |acc, x| format!("{},{}", x, acc)),
+                            .collect::<Vec<_>>()
+                            .join(", "),
                     ));
 
                     titles_descriptions
@@ -107,10 +108,7 @@ pub fn pick_up_items<I: ItemType>(
                         cmd.entity(c).despawn();
                     }
                     cmd.entity(item_entity)
-                        .remove::<Vector2D>()
-                        .remove::<Transform>()
-                        .remove::<GlobalTransform>()
-                        .remove::<Visibility>();
+                        .remove::<(Vector2D, Transform, GlobalTransform, Visibility, ChildOf)>();
                 }
             }
         }
@@ -121,12 +119,18 @@ pub fn drop_item<I: ItemType>(
     mut cmd: Commands,
     mut drop_reader: MessageReader<ItemDropEvent>,
     mut actors: Query<(&Vector2D, &mut Inventory, &mut Equipment<I>)>,
+    map_entities: Option<Res<MapEntities>>,
 ) {
     for e in drop_reader.read() {
         if let Ok((pt, mut inventory, mut equipment)) = actors.get_mut(e.droper)
             && (inventory.take(e.item) || equipment.take(e.item))
         {
-            cmd.entity(e.item).insert(*pt);
+            if let Some(map_entities) = map_entities.as_deref() {
+                cmd.entity(e.item)
+                    .insert((*pt, ChildOf(map_entities.items_id)));
+            } else {
+                cmd.entity(e.item).insert(*pt);
+            }
         }
     }
 }

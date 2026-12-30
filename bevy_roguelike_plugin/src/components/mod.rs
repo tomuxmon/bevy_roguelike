@@ -1,5 +1,6 @@
 pub use actor::Actor;
-pub use actor::HudHealthBar;
+pub use actor::HasHealthBar;
+pub use actor::HealthBar;
 pub use actor::MovingFovRandom;
 pub use actor::MovingPlayer;
 pub use actor::MovingRandom;

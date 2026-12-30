@@ -10,35 +10,39 @@ use rand::prelude::*;
 
 pub fn spawn_item(
     ecmd: &mut EntityCommands,
-    asset_server: AssetServer,
+    asset_server: &AssetServer,
     template: &ItemTemplate,
     quality: &Quality,
     rng: &mut StdRng,
 ) {
-    // TODO: refactor all insert calls into ergonomic inserts: https://github.com/bevyengine/bevy/pull/6039
-    ecmd.insert(quality.clone());
     match template {
         ItemTemplate::Weapon(Weapon { render, damage }) => {
-            ecmd.insert(RogueItemType::MainHand);
+            ecmd.insert((
+                quality.clone(),
+                RogueItemType::MainHand,
+                damage.mutate(quality, rng),
+            ));
             insert_render(ecmd, asset_server, render);
-            ecmd.insert(damage.mutate(quality, rng));
         }
         ItemTemplate::Shield(Shield {
             render,
             protection,
             block,
         }) => {
-            ecmd.insert(RogueItemType::OffHand);
+            ecmd.insert((
+                quality.clone(),
+                RogueItemType::OffHand,
+                protection.mutate(quality, rng),
+                block.mutate(quality, rng),
+            ));
             insert_render(ecmd, asset_server, render);
-            ecmd.insert(protection.mutate(quality, rng))
-                .insert(block.mutate(quality, rng));
         }
         ItemTemplate::Helm(Helm {
             render,
             defense,
             enchantment,
         }) => {
-            ecmd.insert(RogueItemType::Head);
+            ecmd.insert((quality.clone(), RogueItemType::Head));
             insert_render(ecmd, asset_server, render);
             insert_defense(ecmd, defense, quality, rng);
             insert_enchantment(ecmd, enchantment, quality, rng);
@@ -48,7 +52,7 @@ pub fn spawn_item(
             defense,
             enchantment,
         }) => {
-            ecmd.insert(RogueItemType::Body);
+            ecmd.insert((quality.clone(), RogueItemType::Body));
             insert_render(ecmd, asset_server, render);
             insert_defense(ecmd, defense, quality, rng);
             insert_enchantment(ecmd, enchantment, quality, rng);
@@ -58,7 +62,7 @@ pub fn spawn_item(
             defense,
             enchantment,
         }) => {
-            ecmd.insert(RogueItemType::Feet);
+            ecmd.insert((quality.clone(), RogueItemType::Feet));
             insert_render(ecmd, asset_server, render);
             insert_defense(ecmd, defense, quality, rng);
             insert_enchantment(ecmd, enchantment, quality, rng);
@@ -68,7 +72,7 @@ pub fn spawn_item(
             defense,
             enchantment,
         }) => {
-            ecmd.insert(RogueItemType::Neck);
+            ecmd.insert((quality.clone(), RogueItemType::Neck));
             insert_render(ecmd, asset_server, render);
             insert_defense(ecmd, defense, quality, rng);
             insert_enchantment(ecmd, enchantment, quality, rng);
@@ -78,7 +82,7 @@ pub fn spawn_item(
             defense,
             enchantment,
         }) => {
-            ecmd.insert(RogueItemType::Finger);
+            ecmd.insert((quality.clone(), RogueItemType::Finger));
             insert_render(ecmd, asset_server, render);
             insert_defense(ecmd, defense, quality, rng);
             insert_enchantment(ecmd, enchantment, quality, rng);
@@ -92,10 +96,10 @@ fn insert_defense(
     quality: &Quality,
     rng: &mut StdRng,
 ) {
-    if let Some(prot) = defense.protection.clone() {
+    if let Some(prot) = defense.protection.as_ref() {
         ecmd.insert(prot.mutate(quality, rng));
     }
-    if let Some(res) = defense.resistance.clone() {
+    if let Some(res) = defense.resistance.as_ref() {
         ecmd.insert(res.mutate(quality, rng));
     }
 }
@@ -105,12 +109,12 @@ fn insert_enchantment(
     quality: &Quality,
     rng: &mut StdRng,
 ) {
-    if let Some(attributes) = enchantment.attributes.clone() {
+    if let Some(attributes) = enchantment.attributes.as_ref() {
         ecmd.insert(attributes.mutate(quality, rng));
     }
 }
 
-fn insert_render(ecmd: &mut EntityCommands, asset_server: AssetServer, render: &ItemRenderInfo) {
+fn insert_render(ecmd: &mut EntityCommands, asset_server: &AssetServer, render: &ItemRenderInfo) {
     let texture = asset_server.load(render.texture_path.clone());
     ecmd.insert((
         Name::new(render.name.clone()),
@@ -123,9 +127,9 @@ fn insert_render(ecmd: &mut EntityCommands, asset_server: AssetServer, render: &
             z: 1.,
         },
     ));
-    if let Some(path_equiped) = render.texture_equiped_path.clone() {
+    if let Some(path_equiped) = render.texture_equiped_path.as_ref() {
         ecmd.insert(RenderInfoEquiped {
-            texture: asset_server.load(path_equiped),
+            texture: asset_server.load(path_equiped.clone()),
             z: 4.,
         });
     }

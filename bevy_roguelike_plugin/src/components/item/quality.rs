@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use crate::components::{RogueAttributeType, RogueDamageKind};
 
-#[derive(Default, Component, Clone, Reflect)]
+#[derive(Default, Debug, PartialEq, Eq, Component, Clone, Reflect)]
 #[reflect(Component)]
 pub enum Quality {
     Broken,
@@ -29,20 +29,24 @@ impl Display for Quality {
     }
 }
 impl Quality {
-    pub fn roll(rng: &mut StdRng) -> Self {
-        // Broken 5 %
-        // Damaged 20 %
+    pub fn from_roll(roll: u8) -> Self {
+        // Broken 5%
+        // Damaged 20%
         // Normal 50%
-        // Masterwork 20 %
-        // Artifact 5 %
-        match rng.random_range(0..100) {
-            0..=5 => Self::Broken,
-            6..=25 => Self::Damaged,
-            26..=75 => Self::Normal,
-            76..=95 => Self::Masterwork,
-            96..=100 => Self::Artifact,
+        // Masterwork 20%
+        // Artifact 5%
+        match roll {
+            0..5 => Self::Broken,
+            5..25 => Self::Damaged,
+            25..75 => Self::Normal,
+            75..95 => Self::Masterwork,
+            95..100 => Self::Artifact,
             _ => Self::Normal,
         }
+    }
+
+    pub fn roll(rng: &mut StdRng) -> Self {
+        Self::from_roll(rng.random_range(0..100))
     }
     /// broken (20% .. 60%),
     /// damaged (60% .. 90%),
@@ -83,74 +87,31 @@ pub trait MutableQuality {
     }
     fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self;
 }
-impl MutableQuality for u8 {
-    fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
-        let Range { start, end } = if is_direct {
-            quality.get_multiplier()
-        } else {
-            quality.get_multiplier_inverse()
-        };
-        let t_start = (*self as f32 * start as f32 / 100.) as u8;
-        let t_end = (*self as f32 * end as f32 / 100.) as u8;
-        let range = t_start..t_end;
-        if range.is_empty() {
-            range.start
-        } else {
-            rng.random_range(range)
-        }
-    }
+macro_rules! impl_mutable_quality_int {
+    ($($t:ty),+ $(,)?) => {
+        $(
+            impl MutableQuality for $t {
+                fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
+                    let Range { start, end } = if is_direct {
+                        quality.get_multiplier()
+                    } else {
+                        quality.get_multiplier_inverse()
+                    };
+                    let t_start = (*self as f32 * start as f32 / 100.) as $t;
+                    let t_end = (*self as f32 * end as f32 / 100.) as $t;
+                    let range = t_start..t_end;
+                    if range.is_empty() {
+                        range.start
+                    } else {
+                        rng.random_range(range)
+                    }
+                }
+            }
+        )+
+    };
 }
-impl MutableQuality for u16 {
-    fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
-        let Range { start, end } = if is_direct {
-            quality.get_multiplier()
-        } else {
-            quality.get_multiplier_inverse()
-        };
-        let t_start = (*self as f32 * start as f32 / 100.) as u16;
-        let t_end = (*self as f32 * end as f32 / 100.) as u16;
-        let range = t_start..t_end;
-        if range.is_empty() {
-            range.start
-        } else {
-            rng.random_range(range)
-        }
-    }
-}
-impl MutableQuality for i16 {
-    fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
-        let Range { start, end } = if is_direct {
-            quality.get_multiplier()
-        } else {
-            quality.get_multiplier_inverse()
-        };
-        let t_start = (*self as f32 * start as f32 / 100.) as i16;
-        let t_end = (*self as f32 * end as f32 / 100.) as i16;
-        let range = t_start..t_end;
-        if range.is_empty() {
-            range.start
-        } else {
-            rng.random_range(range)
-        }
-    }
-}
-impl MutableQuality for i32 {
-    fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
-        let Range { start, end } = if is_direct {
-            quality.get_multiplier()
-        } else {
-            quality.get_multiplier_inverse()
-        };
-        let t_start = (*self as f32 * start as f32 / 100.) as i32;
-        let t_end = (*self as f32 * end as f32 / 100.) as i32;
-        let range = t_start..t_end;
-        if range.is_empty() {
-            range.start
-        } else {
-            rng.random_range(range)
-        }
-    }
-}
+
+impl_mutable_quality_int!(u8, u16, i16, i32);
 impl MutableQuality for Range<i32> {
     fn mutate_extended(&self, is_direct: bool, quality: &Quality, rng: &mut StdRng) -> Self {
         let Range { start, end } = *self;
