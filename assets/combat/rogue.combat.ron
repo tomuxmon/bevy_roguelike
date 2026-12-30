@@ -22,4 +22,11 @@
             (multiplier:10,attribute:Willpower),
             ]
         ),
+    fov_radius_formula: (
+        scale:1000,
+        multipliers:[
+            (multiplier:34,attribute:Perception),
+            (multiplier:10,attribute:Inteligence),
+            ]
+        ),
 )

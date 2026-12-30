@@ -132,13 +132,14 @@ pub struct UiTextInfo {
     pub titles_descriptions: Vec<(String, String)>,
 }
 
-// TODO: move to bevy_inventory lib
+/// UI click-target marker for equipping an item from an inventory slot.
 #[derive(Debug, Clone, Component)]
 pub struct Equipable {
     actor: Entity,
     item: Entity,
 }
-// TODO: move to bevy_inventory lib
+
+/// UI click-target marker for unequipping an item from an equipment slot.
 #[derive(Debug, Clone, Component)]
 pub struct Unequipable {
     actor: Entity,
