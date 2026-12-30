@@ -31,20 +31,27 @@ impl<K: DamageKind> Resistance<K> {
         }
     }
     pub fn ingest(&mut self, other: &Resistance<K>) -> &mut Resistance<K> {
-        // todo: fix me . instead match on DamageKind
-        self.amounts.extend(other.clone().amounts);
+        for resist in &other.amounts {
+            if let Some(existing) = self.amounts.iter_mut().find(|r| r.kind == resist.kind) {
+                existing.percent = existing.percent.saturating_add(resist.percent).min(100);
+            } else {
+                self.amounts.push(Resist {
+                    kind: resist.kind.clone(),
+                    percent: resist.percent.min(100),
+                });
+            }
+        }
         self
     }
 }
 impl<K: DamageKind> Display for Resistance<K> {
-    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            self.amounts
-                .iter()
-                .map(|r| format!("{}", r))
-                .fold("".to_string(), |acc, x| format!("{}, {}", x, acc))
-        )
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, r) in self.amounts.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{}", r)?;
+        }
+        Ok(())
     }
 }

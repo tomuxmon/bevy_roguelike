@@ -1,7 +1,10 @@
 use super::{AttributeType, Attributes};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{fmt::Debug, hash::Hash};
+use std::{
+    fmt::{Debug, Display},
+    hash::Hash,
+};
 
 #[derive(
     Debug,
@@ -72,5 +75,17 @@ impl<A: AttributeType> LinearFormula<A> {
                     .map(|m| m.compute(attributes))
                     .sum::<f32>()
             }
+    }
+}
+
+impl<A: AttributeType> Display for LinearFormula<A> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, m) in self.multipliers.iter().enumerate() {
+            if i > 0 {
+                f.write_str(" + ")?;
+            }
+            write!(f, "{}% {}", m.multiplier, m.attribute)?;
+        }
+        Ok(())
     }
 }

@@ -26,7 +26,13 @@ impl<A: AttributeType> Evasion<A> {
     ) -> (bool, i16) {
         let rate_evade = self.chance.compute(self_attributes);
         let rate_hit = damage.hit_chance.compute(attacker_attributes);
-        let evaded = rng.random_ratio(rate_evade.min(rate_hit) as u32, rate_hit as u32);
+        let evaded = if rate_evade <= 0 {
+            false
+        } else if rate_hit <= 0 {
+            true
+        } else {
+            rng.random_ratio(rate_evade.min(rate_hit) as u32, rate_hit as u32)
+        };
         bevy::log::trace!(
             "evade rate {}, hit rate {}, evaded {}",
             rate_evade,

@@ -14,6 +14,10 @@ pub struct ActionCost<A: AttributeType> {
 }
 impl<A: AttributeType> ActionCost<A> {
     pub fn compute(&self, attributes: &Attributes<A>) -> i16 {
-        (self.cost as f32 / self.multiplier_inverted.compute(attributes)) as i16
+        let multiplier = self.multiplier_inverted.compute(attributes);
+        if multiplier <= 0.0 {
+            return self.cost;
+        }
+        (self.cost as f32 / multiplier).clamp(i16::MIN as f32, i16::MAX as f32) as i16
     }
 }
