@@ -77,8 +77,10 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
         .add_message::<SpendAPEvent>()
         .add_message::<ActionCompletedEvent>()
         .add_message::<AttackEvent>()
+        .add_message::<AttackOutcomeEvent<K>>()
         .add_message::<IdleEvent>()
         .add_message::<DeathEvent>()
+        .add_message::<OverkillEvent>()
         .add_message::<DamageHitPointsEvent>();
     }
 }
@@ -404,5 +406,230 @@ mod tests {
         let hp = app.world().get::<HitPoints<TestAttr>>(defender).unwrap();
         assert!(!hp.is_alive());
         assert!(hp.current() <= 0);
+    }
+
+    #[test]
+    fn attack_emits_outcome_events_for_evade_block_negated_and_hit() {
+        let mut app = setup_combat_app();
+        let attrs = Attributes::<TestAttr>::with_all(10);
+
+        let slash_damage = |amount: i32| Damage::<TestDamage, TestAttr> {
+            kind: TestDamage::Slash,
+            amount: amount..amount + 1,
+            amount_multiplier: LinearFormula::one(),
+            hit_cost: ActionCost {
+                cost: 100,
+                multiplier_inverted: LinearFormula::one(),
+            },
+            hit_chance: Rate {
+                amount: 100,
+                multiplier: LinearFormula::one(),
+            },
+        };
+
+        let attacker = app
+            .world_mut()
+            .spawn(StatsComputed::<TestDamage, TestAttr> {
+                attributes: attrs.clone(),
+                damage: vec![slash_damage(10)],
+                ..default()
+            })
+            .id();
+
+        let make_ready_ap = || {
+            let mut ap = ActionPoints::new(LinearFormula::one(), &attrs);
+            ap.current_add();
+            ap
+        };
+
+        // 1. Evaded defender (evasion chance >= hit chance)
+        let evader = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    evasion: Evasion {
+                        cost: ActionCost {
+                            cost: 10,
+                            multiplier_inverted: LinearFormula::one(),
+                        },
+                        chance: Rate {
+                            amount: 100,
+                            multiplier: LinearFormula::one(),
+                        },
+                    },
+                    ..default()
+                },
+                make_ready_ap(),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        // 2. Blocker defender (0 evasion, 100% block)
+        let blocker = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    block: vec![Block {
+                        block_type: vec![TestDamage::Slash],
+                        cost: ActionCost {
+                            cost: 10,
+                            multiplier_inverted: LinearFormula::one(),
+                        },
+                        chance: Rate {
+                            amount: 100,
+                            multiplier: LinearFormula::one(),
+                        },
+                    }],
+                    ..default()
+                },
+                make_ready_ap(),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        // 3. Armored defender (protection negates all 10 damage)
+        let armored = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    protection: Protection::new([Protect {
+                        kind: TestDamage::Slash,
+                        amount: 15,
+                        amount_multiplier: LinearFormula::one(),
+                    }]),
+                    ..default()
+                },
+                make_ready_ap(),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        // 4. Immune defender (100% resistance negates all damage)
+        let immune = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    resistance: Resistance::new([Resist {
+                        kind: TestDamage::Slash,
+                        percent: 100,
+                    }]),
+                    ..default()
+                },
+                make_ready_ap(),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        // 5. Unprotected defender (takes full 10 damage)
+        let target = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    ..default()
+                },
+                make_ready_ap(),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        for defender in [evader, blocker, armored, immune, target] {
+            app.world_mut().write_message(AttackEvent {
+                attacker,
+                defender,
+            });
+        }
+        app.update();
+
+        let outcomes: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AttackOutcomeEvent<TestDamage>>>()
+            .drain()
+            .collect();
+
+        assert_eq!(
+            outcomes,
+            vec![
+                AttackOutcomeEvent {
+                    attacker,
+                    defender: evader,
+                    damage_kind: TestDamage::Slash,
+                    outcome: AttackOutcome::Evaded,
+                },
+                AttackOutcomeEvent {
+                    attacker,
+                    defender: blocker,
+                    damage_kind: TestDamage::Slash,
+                    outcome: AttackOutcome::Blocked,
+                },
+                AttackOutcomeEvent {
+                    attacker,
+                    defender: armored,
+                    damage_kind: TestDamage::Slash,
+                    outcome: AttackOutcome::Negated,
+                },
+                AttackOutcomeEvent {
+                    attacker,
+                    defender: immune,
+                    damage_kind: TestDamage::Slash,
+                    outcome: AttackOutcome::Negated,
+                },
+                AttackOutcomeEvent {
+                    attacker,
+                    defender: target,
+                    damage_kind: TestDamage::Slash,
+                    outcome: AttackOutcome::Hit { damage: 10 },
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn damage_to_dead_actor_emits_overkill_event() {
+        let mut app = setup_combat_app();
+        let attrs = Attributes::<TestAttr>::with_all(10);
+        let defender = app
+            .world_mut()
+            .spawn(HitPoints::new(
+                LinearFormula::one(),
+                LinearFormula::one(),
+                &attrs,
+            ))
+            .id();
+
+        app.world_mut().write_message(DamageHitPointsEvent {
+            defender,
+            amount: 1000,
+        });
+        app.world_mut().write_message(DamageHitPointsEvent {
+            defender,
+            amount: 25,
+        });
+        app.update();
+
+        let deaths: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<DeathEvent>>()
+            .drain()
+            .collect();
+        assert_eq!(deaths.len(), 1);
+        assert_eq!(deaths[0].actor, defender);
+
+        let overkills: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<OverkillEvent>>()
+            .drain()
+            .collect();
+        assert_eq!(
+            overkills,
+            vec![OverkillEvent {
+                defender,
+                amount: 25
+            }]
+        );
     }
 }

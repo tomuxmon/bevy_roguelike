@@ -57,12 +57,14 @@ pub fn idle_rest<A: AttributeType>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn attack<K: DamageKind, A: AttributeType>(
     attackers: Query<&StatsComputed<K, A>>,
     defenders: Query<(&StatsComputed<K, A>, &ActionPoints<A>)>,
     mut attack_reader: MessageReader<AttackEvent>,
     mut ap_spend_writer: MessageWriter<SpendAPEvent>,
     mut damage_writer: MessageWriter<DamageHitPointsEvent>,
+    mut outcome_writer: MessageWriter<AttackOutcomeEvent<K>>,
     mut rng: ResMut<RogueRng>,
 ) {
     for e in attack_reader.read() {
@@ -90,10 +92,7 @@ pub fn attack<K: DamageKind, A: AttributeType>(
 
         let damage = &attacker_stats.damage[rng.random_range(0..attacker_stats.damage.len())];
 
-        // TODO: spawn attack animation (based on damage.kind)
-        // spawn event?
-
-        // NOTE: attacker should spend AP regardles of outcome
+        // NOTE: attacker should spend AP regardless of outcome
         let attack_cost = damage.hit_cost.compute(&attacker_stats.attributes);
         ap_spend_writer.write(SpendAPEvent::new(e.attacker, attack_cost));
         log::trace!("attacking with cost {}", attack_cost);
@@ -108,9 +107,13 @@ pub fn attack<K: DamageKind, A: AttributeType>(
             );
 
             if evaded {
-                // TODO: spawn evade animation (MISS on the enemy)
-                // spawn event?
                 ap_spend_writer.write(SpendAPEvent::new(e.defender, evade_cost));
+                outcome_writer.write(AttackOutcomeEvent {
+                    attacker: e.attacker,
+                    defender: e.defender,
+                    damage_kind: damage.kind.clone(),
+                    outcome: AttackOutcome::Evaded,
+                });
                 log::trace!("attack evaded with cost {}", evade_cost);
                 continue;
             } else {
@@ -126,9 +129,13 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                     rng,
                 );
                 if blocked {
-                    // TODO: spawn block animation
-                    // spawn event?
                     ap_spend_writer.write(SpendAPEvent::new(e.defender, block_cost));
+                    outcome_writer.write(AttackOutcomeEvent {
+                        attacker: e.attacker,
+                        defender: e.defender,
+                        damage_kind: damage.kind.clone(),
+                        outcome: AttackOutcome::Blocked,
+                    });
                     log::trace!("attack blocked with cost {}", block_cost);
                     was_blocked = true;
                     break;
@@ -160,8 +167,12 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                 "damage negated with protection. damage after protection {}",
                 true_damage
             );
-            // TODO: spawn clinc animation
-            // spawn event?
+            outcome_writer.write(AttackOutcomeEvent {
+                attacker: e.attacker,
+                defender: e.defender,
+                damage_kind: damage.kind.clone(),
+                outcome: AttackOutcome::Negated,
+            });
             continue;
         }
 
@@ -181,6 +192,12 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                 "damage negated with resistance. damage after resistance {}",
                 true_damage
             );
+            outcome_writer.write(AttackOutcomeEvent {
+                attacker: e.attacker,
+                defender: e.defender,
+                damage_kind: damage.kind.clone(),
+                outcome: AttackOutcome::Negated,
+            });
             continue;
         }
 
@@ -188,6 +205,12 @@ pub fn attack<K: DamageKind, A: AttributeType>(
         damage_writer.write(DamageHitPointsEvent {
             defender: e.defender,
             amount,
+        });
+        outcome_writer.write(AttackOutcomeEvent {
+            attacker: e.attacker,
+            defender: e.defender,
+            damage_kind: damage.kind.clone(),
+            outcome: AttackOutcome::Hit { damage: amount },
         });
 
         log::trace!("attack damage {}", amount);
@@ -198,6 +221,7 @@ pub fn damage_hit_points<A: AttributeType>(
     mut actors: Query<&mut HitPoints<A>>,
     mut damage_reader: MessageReader<DamageHitPointsEvent>,
     mut death_writer: MessageWriter<DeathEvent>,
+    mut overkill_writer: MessageWriter<OverkillEvent>,
 ) {
     for e in damage_reader.read() {
         if let Ok(mut hp) = actors.get_mut(e.defender) {
@@ -208,7 +232,10 @@ pub fn damage_hit_points<A: AttributeType>(
                     death_writer.write(DeathEvent { actor: e.defender });
                 }
             } else {
-                //TODO: still receives damage  --> trigger overkill
+                overkill_writer.write(OverkillEvent {
+                    defender: e.defender,
+                    amount: e.amount,
+                });
             }
         }
     }
