@@ -7,7 +7,7 @@ use bevy_roguelike_combat::*;
 #[allow(clippy::type_complexity)]
 pub fn item_fill_text_info<I: ItemType>(
     mut cmd: Commands,
-    players: Query<&FieldOfView, With<MovingPlayer>>,
+    players: Query<Ref<FieldOfView>, With<MovingPlayer>>,
     items: Query<
         (
             Entity,
@@ -18,65 +18,74 @@ pub fn item_fill_text_info<I: ItemType>(
             Option<&Resistance<RogueDamageKind>>,
             Option<&Damage<RogueDamageKind, RogueAttributeType>>,
             Option<&Block<RogueDamageKind, RogueAttributeType>>,
-            &Vector2D,
+            Ref<Vector2D>,
             Option<&UiTextInfo>,
         ),
         With<I>,
     >,
 ) {
     for player_fov in players.iter() {
+        let fov_changed = player_fov.is_changed();
         for (entity, name, quality, attributes, protection, resistance, damage, block, pt, info) in
             items.iter()
         {
-            if player_fov.tiles_visible.iter().any(|t| *t == **pt) {
-                let name = name.as_str().to_string()
-                    + match quality {
-                        Quality::Broken => " (broken)",
-                        Quality::Damaged => " (damaged)",
-                        Quality::Normal => "",
-                        Quality::Masterwork => " (masterwork)",
-                        Quality::Artifact => " (artifact)",
-                    };
+            if !fov_changed && !pt.is_changed() {
+                continue;
+            }
+            if player_fov.tiles_visible.contains(&**pt) {
+                if info.is_none() {
+                    let name = name.as_str().to_string()
+                        + match quality {
+                            Quality::Broken => " (broken)",
+                            Quality::Damaged => " (damaged)",
+                            Quality::Normal => "",
+                            Quality::Masterwork => " (masterwork)",
+                            Quality::Artifact => " (artifact)",
+                        };
 
-                let mut titles_descriptions = vec![];
-                if let Some(attributes) = attributes {
-                    titles_descriptions.push(("Attributes".to_string(), format!("{}", attributes)));
-                }
-                if let Some(protection) = protection {
-                    titles_descriptions.push(("Protection".to_string(), format!("{}", protection)));
-                }
-                if let Some(resistance) = resistance {
-                    titles_descriptions.push(("Resistance".to_string(), format!("{}", resistance)));
-                }
-                if let Some(damage) = damage {
-                    titles_descriptions.push((
-                        "Damage".to_string(),
-                        format!("{:?} ({})", damage.amount, damage.kind),
-                    ));
-                    titles_descriptions
-                        .push(("Hit rate".to_string(), damage.hit_chance.amount.to_string()));
-                    titles_descriptions
-                        .push(("Hit cost".to_string(), damage.hit_cost.cost.to_string()));
-                }
-                if let Some(block) = block {
-                    titles_descriptions.push((
-                        "Block type".to_string(),
-                        block
-                            .block_type
-                            .iter()
-                            .map(|p| format!("{}", p))
-                            .collect::<Vec<_>>()
-                            .join(", "),
-                    ));
+                    let mut titles_descriptions = vec![];
+                    if let Some(attributes) = attributes {
+                        titles_descriptions
+                            .push(("Attributes".to_string(), format!("{}", attributes)));
+                    }
+                    if let Some(protection) = protection {
+                        titles_descriptions
+                            .push(("Protection".to_string(), format!("{}", protection)));
+                    }
+                    if let Some(resistance) = resistance {
+                        titles_descriptions
+                            .push(("Resistance".to_string(), format!("{}", resistance)));
+                    }
+                    if let Some(damage) = damage {
+                        titles_descriptions.push((
+                            "Damage".to_string(),
+                            format!("{:?} ({})", damage.amount, damage.kind),
+                        ));
+                        titles_descriptions
+                            .push(("Hit rate".to_string(), damage.hit_chance.amount.to_string()));
+                        titles_descriptions
+                            .push(("Hit cost".to_string(), damage.hit_cost.cost.to_string()));
+                    }
+                    if let Some(block) = block {
+                        titles_descriptions.push((
+                            "Block type".to_string(),
+                            block
+                                .block_type
+                                .iter()
+                                .map(|p| format!("{}", p))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        ));
 
-                    titles_descriptions
-                        .push(("Block rate".to_string(), block.chance.amount.to_string()));
-                }
+                        titles_descriptions
+                            .push(("Block rate".to_string(), block.chance.amount.to_string()));
+                    }
 
-                cmd.entity(entity).insert(UiTextInfo {
-                    name,
-                    titles_descriptions,
-                });
+                    cmd.entity(entity).insert(UiTextInfo {
+                        name,
+                        titles_descriptions,
+                    });
+                }
             } else if info.is_some() {
                 cmd.entity(entity).remove::<UiTextInfo>();
             }
@@ -135,37 +144,27 @@ pub fn drop_item<I: ItemType>(
     }
 }
 
-pub fn equip_owned_add<I: ItemType>(
+/// Synchronizes the [`EquippedBy`] / [`EquippedItems`] relationship whenever an actor's
+/// [`Equipment`] changes. Actor despawn automatically removes [`EquippedBy`] via Bevy's
+/// relationship target hooks.
+#[allow(clippy::type_complexity)]
+pub fn sync_equipped_by<I: ItemType>(
     mut cmd: Commands,
-    equipments: Query<(Entity, &Equipment<I>)>,
-    items: Query<Entity, (With<I>, Without<ItemEquipedOwned>)>,
+    equipments: Query<(Entity, &Equipment<I>, Option<&EquippedItems>), Changed<Equipment<I>>>,
 ) {
-    for (actor_entity, equipment) in equipments.iter() {
+    for (actor_entity, equipment, equipped_items) in equipments.iter() {
         for (_, item_entity) in equipment.iter_some() {
-            if items.get(item_entity).is_ok() {
-                cmd.entity(item_entity).insert(ItemEquipedOwned {
-                    actor: actor_entity,
-                });
+            if !equipped_items.is_some_and(|e| e.contains(item_entity)) {
+                cmd.entity(item_entity)
+                    .try_insert(EquippedBy(actor_entity));
             }
         }
-    }
-}
-
-pub fn equip_owned_remove<I: ItemType>(
-    mut cmd: Commands,
-    equipments: Query<(Entity, &Equipment<I>)>,
-    items: Query<(Entity, &ItemEquipedOwned), With<I>>,
-) {
-    for (item_entity, owned) in items.iter() {
-        if let Ok((_, equipment)) = equipments.get(owned.actor) {
-            if !equipment.iter_some().any(|(_, e)| e == item_entity) {
-                cmd.entity(item_entity).remove::<ItemEquipedOwned>();
+        if let Some(equipped_items) = equipped_items {
+            for &item_entity in equipped_items.iter() {
+                if !equipment.iter_some().any(|(_, e)| e == item_entity) {
+                    cmd.entity(item_entity).try_remove::<EquippedBy>();
+                }
             }
-        } else {
-            cmd.entity(item_entity).remove::<ItemEquipedOwned>();
-            bevy::log::info!(
-                "item owner actor entity not found. actor probably dead."
-            );
         }
     }
 }

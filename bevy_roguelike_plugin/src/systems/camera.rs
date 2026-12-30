@@ -6,7 +6,8 @@ use bevy::prelude::*;
 
 const CAMERA_TWEEN_DURATION_SECS: f32 = 0.35;
 
-#[derive(Component)]
+#[derive(Component, Reflect)]
+#[reflect(Component)]
 pub struct CameraMoveTween {
     pub start: Vec3,
     pub end: Vec3,
