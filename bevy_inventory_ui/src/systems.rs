@@ -7,18 +7,24 @@ use crate::{
 use bevy::{
     ecs::system::EntityCommands,
     picking::hover::HoverMap,
+    platform::collections::HashMap,
     prelude::*,
     window::PrimaryWindow,
 };
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
 
+const DEFAULT_INVENTORY_TOP: Val = Val::Px(10.0);
+const DEFAULT_INVENTORY_RIGHT: Val = Val::Px(10.0);
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
     mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
+    mut saved_positions: Local<HashMap<Entity, (Val, Val)>>,
     slot_asset: Res<InventoryUiAssets>,
     inventory_options: Res<InventoryDisplayOptions>,
     actors: Query<(&EquipmentDisplay<I>, &Inventory)>,
-    inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
+    inventory_displays: Query<(Entity, &InventoryDisplayOwner, &Node)>,
 ) {
     for e in inventory_toggle_reader.read() {
         let Ok((equipment_display, inventory)) = actors.get(e.actor) else {
@@ -28,13 +34,21 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
             continue;
         };
 
-        if let Some((inventory_display_entity, _)) =
-            inventory_displays.iter().find(|(_, o)| o.actor == e.actor)
+        if let Some((inventory_display_entity, _, node)) = inventory_displays
+            .iter()
+            .find(|(_, o, _)| o.actor == e.actor)
         {
+            saved_positions.insert(e.actor, (node.top, node.right));
             cmd.entity(inventory_display_entity).despawn();
             continue;
         }
-        // TODO: local resource to track inventory position and reopen on the same position.
+
+        saved_positions.retain(|&actor, _| actors.contains(actor));
+        let (top, right) = saved_positions
+            .get(&e.actor)
+            .copied()
+            .unwrap_or((DEFAULT_INVENTORY_TOP, DEFAULT_INVENTORY_RIGHT));
+
         cmd.spawn((
             Name::new("inventory display"),
             InventoryDisplayOwner { actor: e.actor },
@@ -45,8 +59,8 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                 width: Val::Px(256.0),
                 height: Val::Auto,
                 position_type: PositionType::Absolute,
-                top: Val::Px(10.0),
-                right: Val::Px(10.0),
+                top,
+                right,
                 ..default()
             },
         ))
