@@ -70,9 +70,9 @@ pub struct AssetsLoading(pub Vec<UntypedHandle>);
 
 #[derive(Resource, Debug)]
 pub struct MapEntities {
-    pub(crate) map_id: Entity,
-    pub(crate) enemies_id: Entity,
-    pub(crate) items_id: Entity,
+    map_id: Entity,
+    enemies_id: Entity,
+    items_id: Entity,
 }
 
 impl<T: StateNext> Plugin for RoguelikePlugin<T> {
