@@ -1,4 +1,3 @@
-#![allow(clippy::forget_non_drop)] // https://github.com/bevyengine/bevy/issues/4601
 use super::*;
 use crate::resources::{ActorTemplate, CombatSettings};
 use bevy::{platform::collections::HashMap, prelude::*};
@@ -76,7 +75,7 @@ pub struct Actor {
 impl Actor {
     /// Creates a new [`Actor`] using specified [`ActorTemplate`].
     pub fn new(
-        asset_server: AssetServer,
+        asset_server: &AssetServer,
         template: &ActorTemplate,
         combat_settings: &CombatSettings,
         team: u32,
@@ -151,7 +150,12 @@ impl Team {
     }
 }
 
-// TODO: fix lousy name
+/// Marker on an actor indicating its overhead health bar child has been spawned.
 #[derive(Default, Debug, Clone, Eq, PartialEq, Component, Reflect)]
 #[reflect(Component)]
-pub struct HudHealthBar;
+pub struct HasHealthBar;
+
+/// Marker on the child sprite entity rendering an actor's health bar.
+#[derive(Default, Debug, Clone, Eq, PartialEq, Component, Reflect)]
+#[reflect(Component)]
+pub struct HealthBar;

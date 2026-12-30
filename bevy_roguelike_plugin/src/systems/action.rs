@@ -1,4 +1,4 @@
-use crate::{components::*, events::*, resources::RogueMap};
+use crate::{components::*, events::*, resources::RogueMap, MapEntities};
 use bevy::{log, platform::collections::HashMap, prelude::*};
 use bevy_inventory::{Equipment, Inventory, ItemType};
 use bevy_inventory_ui::InventoryDisplayOwner;
@@ -66,6 +66,7 @@ pub fn death_read<I: ItemType>(
         &Equipment<I>,
     )>,
     inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
+    map_entities: Option<Res<MapEntities>>,
 ) {
     for death in death_reader.read() {
         if let Ok((pt, name, _hp, inventory, equipment)) = actors.get(death.actor) {
@@ -75,7 +76,12 @@ pub fn death_read<I: ItemType>(
             {
                 // NOTE: manually droping without itemDropEvent.
                 // dirty way but...
-                cmd.entity(item_entity).insert(*pt);
+                if let Some(map_entities) = map_entities.as_deref() {
+                    cmd.entity(item_entity)
+                        .insert((*pt, ChildOf(map_entities.items_id)));
+                } else {
+                    cmd.entity(item_entity).insert(*pt);
+                }
             }
             for (ui_node_entity, owner) in inventory_displays.iter() {
                 if owner.actor == death.actor {
@@ -110,6 +116,7 @@ pub fn try_move(
                 continue;
             }
             ap_spend_writer.write(SpendAPEvent::new(e.actor, AP_MOVE_COST_DEFAULT));
+            team_pt.remove(&e.from);
             team_pt.insert(e.to, e.team);
             *pt = Vector2D::from(e.to);
             fov.is_dirty = true;

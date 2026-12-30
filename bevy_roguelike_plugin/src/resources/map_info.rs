@@ -21,6 +21,15 @@ impl MapInfo {
             .map(|(p, _)| p)
             .collect();
 
+        if floor.is_empty() {
+            return MapInfo {
+                player_start: IVec2::ZERO,
+                camera_focus: IVec2::ZERO,
+                monster_spawns: Vec::new(),
+                item_spawns: Vec::new(),
+            };
+        }
+
         let pidx = rng.random_range(0..floor.len());
         let monster_count = floor.len() / 32;
         let item_count = floor.len() / 64;
@@ -53,7 +62,7 @@ impl MapInfo {
     }
 
     pub fn to_colorized_string(&self) -> String {
-        format!("player star: {}", self.player_start)
+        format!("player start: {}", self.player_start)
     }
 }
 

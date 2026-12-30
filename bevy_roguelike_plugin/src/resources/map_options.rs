@@ -32,8 +32,8 @@ impl MapOptions {
     }
     pub fn to_closest_map_position(&self, translation: Vec3) -> IVec2 {
         IVec2::new(
-            ((translation.x - self.tile_size / 2.) / self.tile_size) as i32,
-            ((translation.y - self.tile_size / 2.) / self.tile_size) as i32,
+            ((translation.x - self.tile_size / 2.) / self.tile_size).round() as i32,
+            ((translation.y - self.tile_size / 2.) / self.tile_size).round() as i32,
         )
     }
 }

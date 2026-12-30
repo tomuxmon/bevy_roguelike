@@ -20,7 +20,7 @@ pub fn field_of_view_set_visibility(
         &mut Sprite,
         &mut Transform,
         &mut Visibility,
-        Option<&HudHealthBar>,
+        Option<&HealthBar>,
     )>,
     map_options: Res<MapOptions>,
 ) {
