@@ -1,8 +1,9 @@
 use crate::{
     assets::InventoryUiAssets, draggable_ui::DragableUI, Equipable, EquipmentDisplay,
     EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode, InventoryDisplayOptions,
-    InventoryDisplayOwner, InventoryDisplaySlot, InventoryDisplayToggleEvent, ItemTypeUiImage,
-    UiHoverTip, UiRenderInfo, UiTextInfo, Unequipable, WorldHoverTip,
+    InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
+    InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiRenderInfo, UiTextInfo,
+    Unequipable, WorldHoverTip,
 };
 use bevy::{
     ecs::system::EntityCommands,
@@ -12,16 +13,33 @@ use bevy::{
 };
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
 
+pub(crate) fn on_inventory_display_remove(
+    remove: On<Remove<InventoryDisplayOwner>>,
+    mut cmd: Commands,
+    displays: Query<(&InventoryDisplayOwner, &Node)>,
+) {
+    if let Ok((owner, node)) = displays.get(remove.entity)
+        && let (Val::Px(top), Val::Px(right)) = (node.top, node.right)
+    {
+        cmd.entity(owner.actor)
+            .try_insert(InventoryDisplayPosition { top, right });
+    }
+}
+
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
     mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
     slot_asset: Res<InventoryUiAssets>,
     inventory_options: Res<InventoryDisplayOptions>,
-    actors: Query<(&EquipmentDisplay<I>, &Inventory)>,
+    actors: Query<(
+        &EquipmentDisplay<I>,
+        &Inventory,
+        Option<&InventoryDisplayPosition>,
+    )>,
     inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
 ) {
     for e in inventory_toggle_reader.read() {
-        let Ok((equipment_display, inventory)) = actors.get(e.actor) else {
+        let Ok((equipment_display, inventory, saved_position)) = actors.get(e.actor) else {
             bevy::log::error!(
                 "InventoryDisplayToggleEvent with invalid actor_id (missing EquipmentDisplay, Inventory)"
             );
@@ -34,7 +52,9 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
             cmd.entity(inventory_display_entity).despawn();
             continue;
         }
-        // TODO: local resource to track inventory position and reopen on the same position.
+
+        let position = saved_position.copied().unwrap_or_default();
+
         cmd.spawn((
             Name::new("inventory display"),
             InventoryDisplayOwner { actor: e.actor },
@@ -45,8 +65,8 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                 width: Val::Px(256.0),
                 height: Val::Auto,
                 position_type: PositionType::Absolute,
-                top: Val::Px(10.0),
-                right: Val::Px(10.0),
+                top: Val::Px(position.top),
+                right: Val::Px(position.right),
                 ..default()
             },
         ))

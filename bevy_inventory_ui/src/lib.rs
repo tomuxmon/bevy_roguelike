@@ -49,6 +49,23 @@ pub struct InventoryDisplayOwner {
     pub actor: Entity,
 }
 
+/// Remembers the on-screen pixel offset (`top`, `right`) of an actor's inventory window.
+#[derive(Debug, Clone, Copy, PartialEq, Component, Reflect, Serialize, Deserialize)]
+#[reflect(Component)]
+pub struct InventoryDisplayPosition {
+    pub top: f32,
+    pub right: f32,
+}
+
+impl Default for InventoryDisplayPosition {
+    fn default() -> Self {
+        Self {
+            top: 10.0,
+            right: 10.0,
+        }
+    }
+}
+
 /// Specifies the node containing children of InventoryDisplaySlot
 #[derive(Debug, Clone, Component)]
 pub struct InventoryDisplayNode {
