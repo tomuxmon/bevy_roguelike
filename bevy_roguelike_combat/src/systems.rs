@@ -7,30 +7,24 @@ use rand::prelude::*;
 
 #[allow(clippy::type_complexity)]
 pub fn attributes_update_action_points<K: DamageKind, A: AttributeType>(
-    formulas: Res<CombatFormulas<A>>,
-    mut actors: Query<(&StatsComputed<K, A>, &mut ActionPoints), Changed<StatsComputed<K, A>>>,
+    mut actors: Query<(&StatsComputed<K, A>, &mut ActionPoints<A>), Changed<StatsComputed<K, A>>>,
 ) {
     for (stats, mut ap) in actors.iter_mut() {
-        ap.update(&formulas.ap_increment_formula, &stats.attributes);
+        ap.update(&stats.attributes);
     }
 }
 
 #[allow(clippy::type_complexity)]
 pub fn attributes_update_hit_points<K: DamageKind, A: AttributeType>(
-    formulas: Res<CombatFormulas<A>>,
-    mut actors: Query<(&StatsComputed<K, A>, &mut HitPoints), Changed<StatsComputed<K, A>>>,
+    mut actors: Query<(&StatsComputed<K, A>, &mut HitPoints<A>), Changed<StatsComputed<K, A>>>,
 ) {
     for (stats, mut hp) in actors.iter_mut() {
-        hp.update(
-            &formulas.hp_full_formula,
-            &formulas.hp_regen_increment_formula,
-            &stats.attributes,
-        );
+        hp.update(&stats.attributes);
     }
 }
 
-pub fn spend_ap(
-    mut actors: Query<&mut ActionPoints>,
+pub fn spend_ap<A: AttributeType>(
+    mut actors: Query<&mut ActionPoints<A>>,
     mut ap_reader: MessageReader<SpendAPEvent>,
     mut action_completed_writer: MessageWriter<ActionCompletedEvent>,
 ) {
@@ -43,8 +37,8 @@ pub fn spend_ap(
     }
 }
 
-pub fn idle_rest(
-    mut actors: Query<(&mut HitPoints, &ActionPoints)>,
+pub fn idle_rest<A: AttributeType>(
+    mut actors: Query<(&mut HitPoints<A>, &ActionPoints<A>)>,
     mut idle_reader: MessageReader<IdleEvent>,
     mut ap_spend_writer: MessageWriter<SpendAPEvent>,
 ) {
@@ -60,7 +54,7 @@ pub fn idle_rest(
 #[allow(clippy::too_many_arguments)]
 pub fn attack<K: DamageKind, A: AttributeType>(
     attackers: Query<&StatsComputed<K, A>>,
-    defenders: Query<(&StatsComputed<K, A>, &ActionPoints)>,
+    defenders: Query<(&StatsComputed<K, A>, &ActionPoints<A>)>,
     mut attack_reader: MessageReader<AttackEvent>,
     mut ap_spend_writer: MessageWriter<SpendAPEvent>,
     mut damage_writer: MessageWriter<DamageHitPointsEvent>,
@@ -217,8 +211,8 @@ pub fn attack<K: DamageKind, A: AttributeType>(
     }
 }
 
-pub fn damage_hit_points(
-    mut actors: Query<&mut HitPoints>,
+pub fn damage_hit_points<A: AttributeType>(
+    mut actors: Query<&mut HitPoints<A>>,
     mut damage_reader: MessageReader<DamageHitPointsEvent>,
     mut death_writer: MessageWriter<DeathEvent>,
     mut overkill_writer: MessageWriter<OverkillEvent>,

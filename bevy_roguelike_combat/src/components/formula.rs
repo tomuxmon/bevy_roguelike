@@ -65,23 +65,3 @@ impl<A: AttributeType> Display for LinearFormula<A> {
         Ok(())
     }
 }
-
-/// Global combat formulas used to derive [`super::ActionPoints`] and [`super::HitPoints`]
-/// from an entity's [`Attributes`] without cloning formulas onto every entity.
-#[derive(Resource, Debug, Clone, PartialEq, Eq, Reflect)]
-#[reflect(Resource)]
-pub struct CombatFormulas<A: AttributeType> {
-    pub ap_increment_formula: LinearFormula<A>,
-    pub hp_full_formula: LinearFormula<A>,
-    pub hp_regen_increment_formula: LinearFormula<A>,
-}
-
-impl<A: AttributeType> Default for CombatFormulas<A> {
-    fn default() -> Self {
-        Self {
-            ap_increment_formula: LinearFormula::one(),
-            hp_full_formula: LinearFormula::one(),
-            hp_regen_increment_formula: LinearFormula::one(),
-        }
-    }
-}

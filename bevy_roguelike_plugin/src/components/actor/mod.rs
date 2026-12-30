@@ -78,7 +78,6 @@ impl Actor {
         asset_server: &AssetServer,
         template: &ActorTemplate,
         combat_settings: &CombatSettings,
-        formulas: &CombatFormulas<RogueAttributeType>,
         team: u32,
         position: IVec2,
     ) -> impl Bundle {
@@ -89,7 +88,9 @@ impl Actor {
             TurnState::default(),
             combat_components(
                 &template.attributes,
-                formulas,
+                combat_settings.ap_increment_formula.clone(),
+                combat_settings.hp_full_formula.clone(),
+                combat_settings.hp_regen_increment_formula.clone(),
                 template.damage.clone(),
                 template.protection.clone(),
                 template.evasion.clone(),

@@ -418,11 +418,6 @@ impl<T: StateNext> RoguelikePlugin<T> {
             bevy::log::error!("no combat settings loaded; aborting map creation");
             return;
         };
-        let combat_formulas = CombatFormulas {
-            ap_increment_formula: combat_settings.ap_increment_formula.clone(),
-            hp_full_formula: combat_settings.hp_full_formula.clone(),
-            hp_regen_increment_formula: combat_settings.hp_regen_increment_formula.clone(),
-        };
 
         if let Some(player_template) =
             actor_templates.get(&asset_server.load("actors/human.actor.ron"))
@@ -433,7 +428,6 @@ impl<T: StateNext> RoguelikePlugin<T> {
                     &asset_server,
                     player_template,
                     combat_settings,
-                    &combat_formulas,
                     team_player,
                     info.player_start,
                 ),
@@ -463,7 +457,6 @@ impl<T: StateNext> RoguelikePlugin<T> {
                                 &asset_server,
                                 monster_template,
                                 combat_settings,
-                                &combat_formulas,
                                 team_monster,
                                 mpt,
                             ),
@@ -473,8 +466,6 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 }
             })
             .id();
-
-        cmd.insert_resource(combat_formulas);
 
         cmd.insert_resource(RogueMap(map));
         cmd.insert_resource(info);
