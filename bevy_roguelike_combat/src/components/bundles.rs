@@ -8,7 +8,9 @@ use bevy::prelude::*;
 #[allow(clippy::too_many_arguments)]
 pub fn combat_components<K: DamageKind, A: AttributeType>(
     attributes: &Attributes<A>,
-    formulas: &CombatFormulas<A>,
+    ap_increment_formula: LinearFormula<A>,
+    hp_full_formula: LinearFormula<A>,
+    hp_regen_increment_formula: LinearFormula<A>,
     damage: DamageList<K, A>,
     protection: Protection<K, A>,
     evasion: Evasion<A>,
@@ -16,12 +18,8 @@ pub fn combat_components<K: DamageKind, A: AttributeType>(
 ) -> impl Bundle {
     (
         attributes.clone(),
-        ActionPoints::new(&formulas.ap_increment_formula, attributes),
-        HitPoints::new(
-            &formulas.hp_full_formula,
-            &formulas.hp_regen_increment_formula,
-            attributes,
-        ),
+        ActionPoints::new(ap_increment_formula, attributes),
+        HitPoints::new(hp_full_formula, hp_regen_increment_formula, attributes),
         damage,
         protection,
         evasion,

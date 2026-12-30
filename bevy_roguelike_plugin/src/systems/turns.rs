@@ -4,7 +4,7 @@ use bevy_roguelike_combat::*;
 
 // TODO: move to bevy_roguelike_turns?
 pub fn action_completed(
-    mut actors: Query<(&mut TurnState, &mut HitPoints)>,
+    mut actors: Query<(&mut TurnState, &mut HitPoints<RogueAttributeType>)>,
     mut action_completed_reader: MessageReader<ActionCompletedEvent>,
 ) {
     for e in action_completed_reader.read() {
@@ -17,7 +17,7 @@ pub fn action_completed(
 
 // TODO: move to bevy_roguelike_turns
 pub fn gather_action_points(
-    mut actors: Query<(&mut ActionPoints, &mut TurnState)>,
+    mut actors: Query<(&mut ActionPoints<RogueAttributeType>, &mut TurnState)>,
 ) {
     actors.par_iter_mut().for_each(|(mut ap, mut ts)| {
         if *ts == TurnState::Collect {

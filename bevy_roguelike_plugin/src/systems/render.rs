@@ -96,7 +96,7 @@ pub fn on_equipped_by_remove(
 
 /// Spawns the overhead health bar sprite child when [`HitPoints`] is added to an entity.
 pub fn on_hit_points_add(
-    add: On<Add<HitPoints>>,
+    add: On<Add<HitPoints<RogueAttributeType>>>,
     mut cmd: Commands,
     renderables: Query<(), Without<HasHealthBar>>,
     map_options: Option<Res<MapOptions>>,
@@ -127,7 +127,7 @@ pub fn on_hit_points_add(
 
 /// Updates overhead [`HealthBar`] sprites only when an actor's [`HitPoints`] changes.
 pub fn update_health_bars(
-    actors: Query<(&HitPoints, &Children), Changed<HitPoints>>,
+    actors: Query<(&HitPoints<RogueAttributeType>, &Children), Changed<HitPoints<RogueAttributeType>>>,
     mut health_bars: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<HealthBar>>,
     map_options: Res<MapOptions>,
 ) {

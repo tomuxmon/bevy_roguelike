@@ -5,8 +5,8 @@ use std::fmt::Debug;
 #[derive(Component, Debug, Default, Clone, Reflect)]
 #[reflect(Component)]
 #[require(
-    ActionPoints,
-    HitPoints,
+    ActionPoints<A>,
+    HitPoints<A>,
     Attributes<A>,
     DamageList<K, A>,
     Protection<K, A>,
