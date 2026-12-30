@@ -1,53 +1,59 @@
 use crate::{
     assets::InventoryUiAssets, draggable_ui::DragableUI, Equipable, EquipmentDisplay,
     EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode, InventoryDisplayOptions,
-    InventoryDisplayOwner, InventoryDisplaySlot, InventoryDisplayToggleEvent, ItemTypeUiImage,
-    UiHoverTip, UiRenderInfo, UiTextInfo, Unequipable, WorldHoverTip,
+    InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
+    InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiRenderInfo, UiTextInfo,
+    Unequipable, WorldHoverTip,
 };
 use bevy::{
     ecs::system::EntityCommands,
     picking::hover::HoverMap,
-    platform::collections::HashMap,
     prelude::*,
     window::PrimaryWindow,
 };
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
 
-const DEFAULT_INVENTORY_TOP: Val = Val::Px(10.0);
-const DEFAULT_INVENTORY_RIGHT: Val = Val::Px(10.0);
+pub(crate) fn on_inventory_display_remove(
+    remove: On<Remove<InventoryDisplayOwner>>,
+    mut cmd: Commands,
+    displays: Query<(&InventoryDisplayOwner, &Node)>,
+) {
+    if let Ok((owner, node)) = displays.get(remove.entity)
+        && let (Val::Px(top), Val::Px(right)) = (node.top, node.right)
+    {
+        cmd.entity(owner.actor)
+            .try_insert(InventoryDisplayPosition { top, right });
+    }
+}
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
     mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
-    mut saved_positions: Local<HashMap<Entity, (Val, Val)>>,
     slot_asset: Res<InventoryUiAssets>,
     inventory_options: Res<InventoryDisplayOptions>,
-    actors: Query<(&EquipmentDisplay<I>, &Inventory)>,
-    inventory_displays: Query<(Entity, &InventoryDisplayOwner, &Node)>,
+    actors: Query<(
+        &EquipmentDisplay<I>,
+        &Inventory,
+        Option<&InventoryDisplayPosition>,
+    )>,
+    inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
 ) {
     for e in inventory_toggle_reader.read() {
-        let Ok((equipment_display, inventory)) = actors.get(e.actor) else {
+        let Ok((equipment_display, inventory, saved_position)) = actors.get(e.actor) else {
             bevy::log::error!(
                 "InventoryDisplayToggleEvent with invalid actor_id (missing EquipmentDisplay, Inventory)"
             );
             continue;
         };
 
-        if let Some((inventory_display_entity, _, node)) = inventory_displays
-            .iter()
-            .find(|(_, o, _)| o.actor == e.actor)
+        if let Some((inventory_display_entity, _)) =
+            inventory_displays.iter().find(|(_, o)| o.actor == e.actor)
         {
-            saved_positions.insert(e.actor, (node.top, node.right));
             cmd.entity(inventory_display_entity).despawn();
             continue;
         }
 
-        saved_positions.retain(|&actor, _| actors.contains(actor));
-        let (top, right) = saved_positions
-            .get(&e.actor)
-            .copied()
-            .unwrap_or((DEFAULT_INVENTORY_TOP, DEFAULT_INVENTORY_RIGHT));
+        let position = saved_position.copied().unwrap_or_default();
 
         cmd.spawn((
             Name::new("inventory display"),
@@ -59,8 +65,8 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                 width: Val::Px(256.0),
                 height: Val::Auto,
                 position_type: PositionType::Absolute,
-                top,
-                right,
+                top: Val::Px(position.top),
+                right: Val::Px(position.right),
                 ..default()
             },
         ))

@@ -4,10 +4,10 @@ use crate::{
     draggable_ui::on_ui_drag,
     systems::{
         append_world_hovertip, equipment_update, inventory_update, on_click_item_equip,
-        on_click_item_unequip, on_ui_hover_out, on_ui_hover_over, on_world_hovertip_remove,
-        toggle_inventory_open, world_hovertip_interaction,
+        on_click_item_unequip, on_inventory_display_remove, on_ui_hover_out, on_ui_hover_over,
+        on_world_hovertip_remove, toggle_inventory_open, world_hovertip_interaction,
     },
-    InventoryDisplayToggleEvent, ItemTypeUiImage,
+    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage,
 };
 use bevy::prelude::*;
 use bevy_inventory::{ItemDropEvent, ItemPickUpEvent, ItemType};
@@ -50,11 +50,13 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
                 .in_set(InventoryUiSet),
         )
         .add_observer(on_ui_drag)
+        .add_observer(on_inventory_display_remove)
         .add_observer(on_click_item_equip::<I>)
         .add_observer(on_click_item_unequip::<I>)
         .add_observer(on_ui_hover_over::<I>)
         .add_observer(on_ui_hover_out)
         .add_observer(on_world_hovertip_remove)
+        .register_type::<InventoryDisplayPosition>()
         .add_message::<InventoryDisplayToggleEvent>()
         .add_message::<ItemPickUpEvent>()
         .add_message::<ItemDropEvent>();
@@ -447,6 +449,13 @@ mod tests {
                 .count(),
             0
         );
+        assert_eq!(
+            app.world().get::<InventoryDisplayPosition>(actor),
+            Some(&InventoryDisplayPosition {
+                top: 50.0,
+                right: 60.0,
+            })
+        );
 
         // Reopen inventory and verify position is retained
         app.world_mut()
@@ -460,5 +469,25 @@ mod tests {
             .expect("inventory display should reopen");
         assert_eq!(reopened_node.top, Val::Px(50.0));
         assert_eq!(reopened_node.right, Val::Px(60.0));
+    }
+
+    #[test]
+    fn closing_inventory_of_despawned_actor_does_not_panic() {
+        let (mut app, actor, _item) = setup_app();
+
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        let display_entity = app
+            .world_mut()
+            .query_filtered::<Entity, With<InventoryDisplayOwner>>()
+            .single(app.world())
+            .expect("inventory display should open");
+
+        // Despawn actor and inventory display together (as in death cleanup)
+        app.world_mut().despawn(actor);
+        app.world_mut().despawn(display_entity);
+        app.update();
     }
 }
