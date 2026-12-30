@@ -1,16 +1,19 @@
 use std::marker::PhantomData;
 
 use crate::{
-    draggable_ui::on_ui_drag,
+    draggable_ui::{on_ui_drag, DragableUI},
     systems::{
-        append_world_hovertip, equipment_update, inventory_update, on_click_item_equip,
-        on_click_item_unequip, on_inventory_display_remove, on_ui_hover_out, on_ui_hover_over,
-        on_world_hovertip_remove, toggle_inventory_open, world_hovertip_interaction,
+        equipment_update, inventory_update, on_click_item_equip, on_click_item_unequip,
+        on_inventory_display_remove, on_ui_hover_out, on_ui_hover_over, on_world_hover_out,
+        on_world_hover_over, on_world_hover_target_remove, toggle_inventory_open,
     },
-    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage,
+    ActiveWorldHoverTip, EquipmentDisplay, InventoryDisplayOptions, InventoryDisplayOwner,
+    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage, UiRenderInfo,
+    UiTextInfo, WorldHoverTipOf,
 };
 use bevy::prelude::*;
-use bevy_inventory::{ItemDropEvent, ItemPickUpEvent, ItemType};
+use bevy::sprite::{SpritePickingMode, SpritePickingSettings};
+use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemPickUpEvent, ItemType};
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InventoryUiSet;
@@ -33,18 +36,19 @@ impl<S, I: ItemType, T: ItemTypeUiImage<I>> InventoryUiPlugin<S, I, T> {
 
 impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin<S, I, T> {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
+        app.insert_resource(SpritePickingSettings {
+            picking_mode: SpritePickingMode::BoundingBox,
+            ..default()
+        })
+        .configure_sets(
             Update,
             InventoryUiSet.run_if(in_state(self.state_running.clone())),
         )
         .add_systems(
             Update,
             (
-                append_world_hovertip,
                 toggle_inventory_open::<I>,
-                equipment_update::<I, T>,
-                inventory_update::<I>,
-                world_hovertip_interaction,
+                (equipment_update::<I, T>, inventory_update::<I>),
             )
                 .chain()
                 .in_set(InventoryUiSet),
@@ -53,10 +57,24 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
         .add_observer(on_inventory_display_remove)
         .add_observer(on_click_item_equip::<I>)
         .add_observer(on_click_item_unequip::<I>)
-        .add_observer(on_ui_hover_over::<I>)
+        .add_observer(on_ui_hover_over)
         .add_observer(on_ui_hover_out)
-        .add_observer(on_world_hovertip_remove)
+        .add_observer(on_world_hover_over)
+        .add_observer(on_world_hover_out)
+        .add_observer(on_world_hover_target_remove::<UiTextInfo>)
+        .add_observer(on_world_hover_target_remove::<GlobalTransform>)
+        .register_type::<I>()
+        .register_type::<Inventory>()
+        .register_type::<Equipment<I>>()
+        .register_type::<EquipmentDisplay<I>>()
+        .register_type::<InventoryDisplayOptions>()
+        .register_type::<InventoryDisplayOwner>()
         .register_type::<InventoryDisplayPosition>()
+        .register_type::<UiRenderInfo>()
+        .register_type::<UiTextInfo>()
+        .register_type::<DragableUI>()
+        .register_type::<WorldHoverTipOf>()
+        .register_type::<ActiveWorldHoverTip>()
         .add_message::<InventoryDisplayToggleEvent>()
         .add_message::<ItemPickUpEvent>()
         .add_message::<ItemDropEvent>();
@@ -69,8 +87,8 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
 mod tests {
     use super::*;
     use crate::{
-        assets::InventoryUiAssets, EquipmentDisplay, InventoryDisplayOptions,
-        InventoryDisplayOwner, UiHoverTip, UiRenderInfo, UiTextInfo, WorldHoverTip,
+        assets::InventoryUiAssets, ActiveWorldHoverTip, EquipmentDisplay, InventoryDisplayOptions,
+        InventoryDisplayOwner, UiHoverTip, UiRenderInfo, UiTextInfo, WorldHoverTipOf,
     };
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
@@ -85,7 +103,10 @@ mod tests {
         Running,
     }
 
-    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component, Serialize, Deserialize)]
+    #[derive(
+        Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component, Reflect, Serialize, Deserialize,
+    )]
+    #[reflect(Component)]
     enum TestItemType {
         #[default]
         Weapon,
@@ -299,12 +320,6 @@ mod tests {
     }
 
     fn spawn_hovered_world_entity(app: &mut App) -> (Entity, Entity) {
-        let tip_child = app.world_mut().spawn(Node::default()).id();
-        let tip_entity = app
-            .world_mut()
-            .spawn((Node::default(), GlobalZIndex(99)))
-            .add_child(tip_child)
-            .id();
         let monster = app
             .world_mut()
             .spawn((
@@ -313,11 +328,13 @@ mod tests {
                     name: "Goblin".to_string(),
                     titles_descriptions: vec![],
                 },
-                WorldHoverTip {
-                    hovered: true,
-                    tip_entity: Some(tip_entity),
-                },
             ))
+            .id();
+        let tip_child = app.world_mut().spawn(Node::default()).id();
+        let tip_entity = app
+            .world_mut()
+            .spawn((WorldHoverTipOf(monster), Node::default(), GlobalZIndex(99)))
+            .add_child(tip_child)
             .id();
         (monster, tip_entity)
     }
@@ -329,7 +346,7 @@ mod tests {
 
         assert!(app.world().get_entity(tip_entity).is_ok());
 
-        // Monster dies (despawned)
+        // Monster dies (despawned); linked_spawn relationship despawns tooltip automatically
         app.world_mut().despawn(monster);
         app.update();
 
@@ -342,9 +359,6 @@ mod tests {
     #[test]
     fn world_hovertip_despawns_when_text_info_or_transform_removed() {
         let (mut app, _actor, _item) = setup_app();
-        // Spawn a 2D camera so world_hovertip_interaction runs past its early return
-        app.world_mut()
-            .spawn((Camera2d, Camera::default(), GlobalTransform::default()));
 
         let (monster, tip_a) = spawn_hovered_world_entity(&mut app);
         let (ground_item, tip_b) = spawn_hovered_world_entity(&mut app);
@@ -360,18 +374,44 @@ mod tests {
             app.world().get_entity(tip_a).is_err(),
             "hover tip should be despawned when UiTextInfo is removed"
         );
-        assert!(!app.world().get::<WorldHoverTip>(monster).unwrap().hovered);
+        assert!(app.world().get::<ActiveWorldHoverTip>(monster).is_none());
 
         assert!(
             app.world().get_entity(tip_b).is_err(),
             "hover tip should be despawned when GlobalTransform is removed"
         );
         assert!(
-            !app.world()
-                .get::<WorldHoverTip>(ground_item)
-                .unwrap()
-                .hovered
+            app.world()
+                .get::<ActiveWorldHoverTip>(ground_item)
+                .is_none()
         );
+    }
+
+    #[test]
+    fn world_hovertip_despawns_on_pointer_out() {
+        let (mut app, _actor, _item) = setup_app();
+        let (monster, tip_entity) = spawn_hovered_world_entity(&mut app);
+
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1000,
+                    height: 600,
+                },
+                position: Vec2::new(100.0, 100.0),
+            },
+        );
+        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        app.world_mut().trigger(PointerOut {
+            pointer,
+            entity: monster,
+            hit,
+        });
+        app.update();
+
+        assert!(app.world().get_entity(tip_entity).is_err());
+        assert!(app.world().get::<ActiveWorldHoverTip>(monster).is_none());
     }
 
     #[test]

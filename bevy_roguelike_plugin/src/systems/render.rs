@@ -5,17 +5,17 @@ use bevy_roguelike_combat::HitPoints;
 
 pub fn render_body(
     mut cmd: Commands,
-    renderables: Query<(Entity, &Vector2D, &RenderInfo), Without<Visibility>>,
+    renderables: Query<(Entity, &Vector2D, &RenderInfo, Has<MapTile>), Without<Visibility>>,
     map_options: Res<MapOptions>,
 ) {
-    for (rendity, pt, info) in renderables.iter() {
+    for (rendity, pt, info, is_tile) in renderables.iter() {
         cmd.entity(rendity)
             .insert((
                 Visibility::Visible,
                 Transform::from_translation(map_options.to_world_position(**pt).extend(info.z)),
             ))
             .with_children(|renderable| {
-                renderable.spawn((
+                let mut base = renderable.spawn((
                     Name::new("render"),
                     Sprite {
                         color: Color::WHITE,
@@ -25,6 +25,9 @@ pub fn render_body(
                     },
                     Transform::from_xyz(0., 0., info.z + 0.1),
                 ));
+                if !is_tile {
+                    base.insert(Pickable::default());
+                }
 
                 for cosmetic_texture in info.cosmetic_textures.iter() {
                     renderable.spawn((
