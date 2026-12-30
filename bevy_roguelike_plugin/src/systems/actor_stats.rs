@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use bevy_inventory::{Equipment, ItemType};
 use bevy_inventory_ui::UiTextInfo;
 use bevy_roguelike_combat::*;
+use bevy_roguelike_turns::ActionPoints;
 
 #[allow(clippy::type_complexity)]
 pub fn actors_fill_text_info(
@@ -12,7 +13,7 @@ pub fn actors_fill_text_info(
         Entity,
         &Name,
         &Team,
-        &ActionPoints<RogueAttributeType>,
+        &ActionPoints,
         &HitPoints<RogueAttributeType>,
         &StatsComputed<RogueDamageKind, RogueAttributeType>,
         &Vector2D,

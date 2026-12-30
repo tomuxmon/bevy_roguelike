@@ -8,7 +8,7 @@ use std::fmt::Debug;
 #[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
 pub struct Evasion<A: AttributeType> {
-    /// Cost in action points, [`super::ActionPoints::TURN_READY_DEFAULT`] being one single turn.
+    /// Cost in action points, [`bevy_roguelike_turns::AP_TURN_READY_DEFAULT`] being one single turn.
     /// Usually it should be close to 0.3 of the turn (posibility to avoid 3 attacks per turn).
     /// Usually dexterity should influence it
     pub cost: ActionCost<A>,

@@ -1,0 +1,8 @@
+[package]
+name = "bevy_roguelike_turns"
+version.workspace = true
+edition.workspace = true
+
+[dependencies.bevy]
+workspace = true
+features = ["bevy_state"]

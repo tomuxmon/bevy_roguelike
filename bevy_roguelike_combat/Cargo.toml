@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+bevy_roguelike_turns = { path = "../bevy_roguelike_turns" }
 serde.workspace = true
 rand.workspace = true
 strum.workspace = true

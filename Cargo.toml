@@ -26,6 +26,7 @@ resolver = "3"
 members = [
     "bevy_roguelike_plugin",
     "bevy_roguelike_combat",
+    "bevy_roguelike_turns",
     "map_generator",
     "bevy_inventory",
     "bevy_inventory_ui",

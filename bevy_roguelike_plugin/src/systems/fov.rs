@@ -3,7 +3,8 @@ use crate::{
     resources::{MapOptions, RogueMap},
 };
 use bevy::{platform::collections::HashSet, prelude::*};
-use bevy_roguelike_combat::{ActionPoints, HitPoints};
+use bevy_roguelike_combat::HitPoints;
+use bevy_roguelike_turns::ActionPoints;
 use line_drawing::{BresenhamCircle, Supercover};
 use map_generator::*;
 
@@ -13,7 +14,7 @@ pub fn field_of_view_set_visibility(
     visibles: Query<(
         &Vector2D,
         &Children,
-        Option<&ActionPoints<RogueAttributeType>>,
+        Option<&ActionPoints>,
         Option<&HitPoints<RogueAttributeType>>,
     )>,
     mut visible_children: Query<(

@@ -15,10 +15,10 @@ use bevy::state::state::FreelyMutableState;
 use bevy_common_assets::ron::RonAssetPlugin;
 use bevy_inventory_ui::{InventoryUiAssets, InventoryUiPlugin, InventoryUiSet};
 use bevy_roguelike_combat::*;
+use bevy_roguelike_turns::{RoguelikeTurnsPlugin, TurnsSet};
 use map_generator::*;
 use rand::prelude::*;
 use resources::*;
-use std::marker::PhantomData;
 use std::ops::Range;
 use systems::action::*;
 use systems::actor_stats::*;
@@ -28,7 +28,6 @@ use systems::input::*;
 use systems::inventory::*;
 use systems::map::*;
 use systems::render::*;
-use systems::turns::*;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RoguelikeSet {
@@ -79,16 +78,9 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
     fn build(&self, app: &mut App) {
         let running = self.state_running.clone();
         app.add_plugins((
-            InventoryUiPlugin::<_, RogueItemType, InventoryAssets> {
-                state_running: running.clone(),
-                phantom_1: PhantomData,
-                phantom_2: PhantomData,
-            },
-            RoguelikeCombatPlugin::<_, RogueDamageKind, RogueAttributeType> {
-                state_running: running.clone(),
-                phantom_1: PhantomData,
-                phantom_2: PhantomData,
-            },
+            InventoryUiPlugin::<_, RogueItemType, InventoryAssets>::new(running.clone()),
+            RoguelikeTurnsPlugin::new(running.clone()),
+            RoguelikeCombatPlugin::<_, RogueDamageKind, RogueAttributeType>::new(running.clone()),
             RonAssetPlugin::<ItemTemplate>::new(&["item.ron"]),
             RonAssetPlugin::<ActorTemplate>::new(&["actor.ron"]),
             RonAssetPlugin::<MapTheme>::new(&["maptheme.ron"]),
@@ -105,11 +97,14 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .configure_sets(
             Update,
             (
+                TurnsSet::Gather,
                 RoguelikeSet::Prep,
                 CombatSet::Prep,
                 RoguelikeSet::Input,
                 RoguelikeSet::Action,
                 CombatSet::Action,
+                TurnsSet::Spend,
+                TurnsSet::Complete,
                 CombatSet::PostAction,
                 RoguelikeSet::PostAction,
                 InventoryUiSet,
@@ -124,8 +119,6 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 apply_position_to_transform,
                 camera_set_focus_player,
                 field_of_view_recompute,
-                gather_action_points,
-                turn_end_now_gather,
                 stats_recompute::<RogueItemType>,
                 attributes_update_field_of_view,
                 field_of_view_set_visibility,
@@ -150,7 +143,6 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .add_systems(
             Update,
             (
-                action_completed,
                 pick_up_items::<RogueItemType>,
                 drop_item::<RogueItemType>,
                 death_read::<RogueItemType>,
@@ -172,7 +164,6 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<RenderInfo>()
         .register_type::<RenderInfoEquiped>()
         .register_type::<MapTile>()
-        .register_type::<TurnState>()
         .register_type::<Team>()
         .register_type::<MovingPlayer>()
         .register_type::<MovingRandom>()
@@ -491,6 +482,7 @@ fn setup_camera(mut cmd: Commands) {
 mod tests {
     use super::*;
     use bevy_inventory::{Equipment, Inventory, ItemPickUpEvent};
+    use bevy_roguelike_turns::SpendAPEvent;
 
     #[test]
     fn quality_roll_has_exact_expected_weights() {

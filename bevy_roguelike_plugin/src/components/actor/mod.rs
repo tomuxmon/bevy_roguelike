@@ -4,6 +4,7 @@ use bevy::{platform::collections::HashMap, prelude::*};
 use bevy_inventory::{Equipment, Inventory, ItemType};
 use bevy_inventory_ui::EquipmentDisplay;
 use bevy_roguelike_combat::*;
+use bevy_roguelike_turns::TurnState;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 use strum_macros::EnumIter;
@@ -112,15 +113,6 @@ impl Actor {
             },
         }
     }
-}
-
-#[derive(Debug, Default, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Component, Reflect)]
-#[reflect(Component)]
-pub enum TurnState {
-    #[default]
-    Collect,
-    Act,
-    End,
 }
 
 #[derive(Default, Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Component, Reflect)]
