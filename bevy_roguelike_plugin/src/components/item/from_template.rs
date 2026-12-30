@@ -1,6 +1,7 @@
 use super::MutableQuality;
 use super::Quality;
 use crate::components::*;
+use crate::resources::Ring;
 use crate::resources::*;
 use bevy::ecs::system::EntityCommands;
 use bevy::prelude::*;
@@ -36,43 +37,57 @@ pub fn spawn_item(
             ));
             insert_render(ecmd, asset_server, render);
         }
-        ItemTemplate::Helm(wearable) => {
-            insert_wearable(ecmd, asset_server, RogueItemType::Head, wearable, quality, rng);
+        ItemTemplate::Helm(Helm {
+            render,
+            defense,
+            enchantment,
+        }) => {
+            ecmd.insert((quality.clone(), RogueItemType::Head));
+            insert_render(ecmd, asset_server, render);
+            insert_defense(ecmd, defense, quality, rng);
+            insert_enchantment(ecmd, enchantment, quality, rng);
         }
-        ItemTemplate::Armor(wearable) => {
-            insert_wearable(ecmd, asset_server, RogueItemType::Body, wearable, quality, rng);
+        ItemTemplate::Armor(Armor {
+            render,
+            defense,
+            enchantment,
+        }) => {
+            ecmd.insert((quality.clone(), RogueItemType::Body));
+            insert_render(ecmd, asset_server, render);
+            insert_defense(ecmd, defense, quality, rng);
+            insert_enchantment(ecmd, enchantment, quality, rng);
         }
-        ItemTemplate::Boots(wearable) => {
-            insert_wearable(ecmd, asset_server, RogueItemType::Feet, wearable, quality, rng);
+        ItemTemplate::Boots(Boots {
+            render,
+            defense,
+            enchantment,
+        }) => {
+            ecmd.insert((quality.clone(), RogueItemType::Feet));
+            insert_render(ecmd, asset_server, render);
+            insert_defense(ecmd, defense, quality, rng);
+            insert_enchantment(ecmd, enchantment, quality, rng);
         }
-        ItemTemplate::Amulet(wearable) => {
-            insert_wearable(ecmd, asset_server, RogueItemType::Neck, wearable, quality, rng);
+        ItemTemplate::Amulet(Amulet {
+            render,
+            defense,
+            enchantment,
+        }) => {
+            ecmd.insert((quality.clone(), RogueItemType::Neck));
+            insert_render(ecmd, asset_server, render);
+            insert_defense(ecmd, defense, quality, rng);
+            insert_enchantment(ecmd, enchantment, quality, rng);
         }
-        ItemTemplate::Ring(wearable) => {
-            insert_wearable(
-                ecmd,
-                asset_server,
-                RogueItemType::Finger,
-                wearable,
-                quality,
-                rng,
-            );
+        ItemTemplate::Ring(Ring {
+            render,
+            defense,
+            enchantment,
+        }) => {
+            ecmd.insert((quality.clone(), RogueItemType::Finger));
+            insert_render(ecmd, asset_server, render);
+            insert_defense(ecmd, defense, quality, rng);
+            insert_enchantment(ecmd, enchantment, quality, rng);
         }
     }
-}
-
-fn insert_wearable(
-    ecmd: &mut EntityCommands,
-    asset_server: &AssetServer,
-    slot: RogueItemType,
-    wearable: &Wearable,
-    quality: &Quality,
-    rng: &mut StdRng,
-) {
-    ecmd.insert((quality.clone(), slot));
-    insert_render(ecmd, asset_server, &wearable.render);
-    insert_defense(ecmd, &wearable.defense, quality, rng);
-    insert_enchantment(ecmd, &wearable.enchantment, quality, rng);
 }
 
 fn insert_defense(

@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 pub enum ItemTemplate {
     Weapon(Weapon),
     Shield(Shield),
-    Helm(Wearable),
-    Armor(Wearable),
-    Boots(Wearable),
-    Amulet(Wearable),
-    Ring(Wearable),
+    Helm(Helm),
+    Armor(Armor),
+    Boots(Boots),
+    Amulet(Amulet),
+    Ring(Ring),
 }
 #[derive(Serialize, Deserialize)]
 pub struct ItemRenderInfo {
@@ -45,7 +45,31 @@ pub struct Shield {
     pub block: Block<RogueDamageKind, RogueAttributeType>,
 }
 #[derive(Serialize, Deserialize)]
-pub struct Wearable {
+pub struct Helm {
+    pub render: ItemRenderInfo,
+    pub defense: ItemDefense,
+    pub enchantment: ItemEnchantment,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Armor {
+    pub render: ItemRenderInfo,
+    pub defense: ItemDefense,
+    pub enchantment: ItemEnchantment,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Boots {
+    pub render: ItemRenderInfo,
+    pub defense: ItemDefense,
+    pub enchantment: ItemEnchantment,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Amulet {
+    pub render: ItemRenderInfo,
+    pub defense: ItemDefense,
+    pub enchantment: ItemEnchantment,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Ring {
     pub render: ItemRenderInfo,
     pub defense: ItemDefense,
     pub enchantment: ItemEnchantment,
