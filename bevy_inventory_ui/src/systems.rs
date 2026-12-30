@@ -25,14 +25,14 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
             bevy::log::error!(
                 "InventoryDisplayToggleEvent with invalid actor_id (missing EquipmentDisplay, Inventory)"
             );
-            return;
+            continue;
         };
 
         if let Some((inventory_display_entity, _)) =
             inventory_displays.iter().find(|(_, o)| o.actor == e.actor)
         {
             cmd.entity(inventory_display_entity).despawn();
-            return;
+            continue;
         }
         // TODO: local resource to track inventory position and reopen on the same position.
         cmd.spawn((
@@ -372,21 +372,17 @@ pub(crate) fn on_click_item_equip<I: ItemType>(
             return;
         };
         if inventory.take(equipable.item) {
-            if !equipment.add(equipable.item, item_type) {
-                let mut swap_done = false;
-                let some_item_entity = equipment
-                    .iter_some()
-                    .find(|((it, _), _)| item_type == it)
-                    .map(|(_, entity)| entity);
-                if let Some(entity) = some_item_entity
-                    && equipment.take(entity)
-                    && inventory.add(entity)
-                    && equipment.add(equipable.item, item_type)
-                {
-                    swap_done = true;
+            match equipment.add_or_replace(equipable.item, item_type) {
+                Ok(None) => {}
+                Ok(Some(replaced_item)) => {
+                    if !inventory.add(replaced_item) {
+                        let _ = equipment.add_or_replace(replaced_item, item_type);
+                        inventory.add(equipable.item);
+                        bevy::log::info!("could not equip item placing back into inventory");
+                    }
                 }
-                if !swap_done {
-                    inventory.add(equipable.item);
+                Err(item) => {
+                    inventory.add(item);
                     bevy::log::info!("could not equip item placing back into inventory");
                 }
             }

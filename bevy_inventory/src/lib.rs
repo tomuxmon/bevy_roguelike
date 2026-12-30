@@ -45,14 +45,23 @@ impl<I: ItemType> Equipment<I> {
             false
         }
     }
-    // TODO: implement replace add item and return existing one
+    /// Adds `item` to an empty slot of `item_type`, or replaces an existing item in a matching slot.
+    ///
+    /// Returns `Ok(None)` if placed into an empty slot, `Ok(Some(replaced))` if an existing item
+    /// was replaced, or `Err(item)` if no slot of `item_type` exists.
+    pub fn add_or_replace(&mut self, item: Entity, item_type: &I) -> Result<Option<Entity>, Entity> {
+        if self.add(item, item_type) {
+            return Ok(None);
+        }
+        if let Some((_, item_slot)) = self.items.iter_mut().find(|((t, _), _)| t == item_type) {
+            Ok(item_slot.replace(item))
+        } else {
+            Err(item)
+        }
+    }
 
     pub fn take(&mut self, item: Entity) -> bool {
-        if let Some((_, e)) = self
-            .items
-            .iter_mut()
-            .find(|(_, b)| b.is_some() && b.unwrap() == item)
-        {
+        if let Some((_, e)) = self.items.iter_mut().find(|(_, b)| **b == Some(item)) {
             *e = None;
             true
         } else {
@@ -60,12 +69,8 @@ impl<I: ItemType> Equipment<I> {
         }
     }
 
-    pub fn iter_some<'a>(&'a self) -> impl Iterator<Item = ((I, u8), Entity)> + 'a {
-        // TODO: use filter_map instead
-        self.items
-            .iter()
-            .filter(|(_, i)| i.is_some())
-            .map(move |(a, i)| (*a, i.unwrap()))
+    pub fn iter_some(&self) -> impl Iterator<Item = ((I, u8), Entity)> + '_ {
+        self.items.iter().filter_map(|(a, i)| i.map(|e| (*a, e)))
     }
 }
 
@@ -119,24 +124,19 @@ impl Inventory {
     }
 
     pub fn take(&mut self, item: Entity) -> bool {
-        if let Some((_, e)) = self
-            .items
-            .iter_mut()
-            .enumerate()
-            .find(|(_, b)| b.is_some() && b.unwrap() == item)
-        {
+        if let Some(e) = self.items.iter_mut().find(|b| **b == Some(item)) {
             *e = None;
             true
         } else {
             false
         }
     }
-    pub fn iter_some<'a>(&'a self) -> impl Iterator<Item = Entity> + 'a {
+    pub fn iter_some(&self) -> impl Iterator<Item = Entity> + '_ {
         self.items.iter().filter_map(|i| *i)
     }
 
     pub fn is_full(&self) -> bool {
-        self.items.iter().all(|i| i.is_some())
+        self.items.iter().all(Option::is_some)
     }
 
     pub fn len(&self) -> usize {
@@ -144,7 +144,7 @@ impl Inventory {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.items.iter().all(Option::is_none)
     }
 }
 
@@ -153,5 +153,73 @@ impl Index<usize> for Inventory {
 
     fn index(&self, index: usize) -> &Self::Output {
         &self.items[index]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component)]
+    enum Slot {
+        #[default]
+        MainHand,
+        Head,
+    }
+    impl ItemType for Slot {}
+
+    #[test]
+    fn inventory_add_take_and_empty_checks() {
+        let e1 = Entity::from_raw_u32(1).unwrap();
+        let e2 = Entity::from_raw_u32(2).unwrap();
+        let e3 = Entity::from_raw_u32(3).unwrap();
+
+        let mut inv = Inventory::with_capacity(2);
+        assert!(inv.is_empty());
+        assert!(!inv.is_full());
+        assert_eq!(inv.len(), 2);
+
+        assert!(inv.add(e1));
+        assert!(!inv.is_empty());
+        assert!(!inv.is_full());
+
+        assert!(inv.add(e2));
+        assert!(inv.is_full());
+        assert!(!inv.add(e3));
+
+        assert!(inv.take(e1));
+        assert!(!inv.take(e1));
+        assert!(!inv.is_empty());
+        assert!(!inv.is_full());
+        assert_eq!(inv.iter_some().collect::<Vec<_>>(), vec![e2]);
+
+        assert!(inv.take(e2));
+        assert!(inv.is_empty());
+    }
+
+    #[test]
+    fn equipment_add_or_replace_and_iter_some() {
+        let e1 = Entity::from_raw_u32(10).unwrap();
+        let e2 = Entity::from_raw_u32(20).unwrap();
+        let e3 = Entity::from_raw_u32(30).unwrap();
+
+        let mut eq = Equipment::<Slot>::default();
+        eq.items.insert((Slot::MainHand, 0), None);
+
+        assert_eq!(eq.add_or_replace(e1, &Slot::MainHand), Ok(None));
+        assert_eq!(eq[(Slot::MainHand, 0)], Some(e1));
+
+        assert_eq!(eq.add_or_replace(e2, &Slot::MainHand), Ok(Some(e1)));
+        assert_eq!(eq[(Slot::MainHand, 0)], Some(e2));
+
+        assert_eq!(eq.add_or_replace(e3, &Slot::Head), Err(e3));
+        assert_eq!(
+            eq.iter_some().collect::<Vec<_>>(),
+            vec![((Slot::MainHand, 0), e2)]
+        );
+
+        assert!(eq.take(e2));
+        assert!(!eq.take(e2));
+        assert_eq!(eq.iter_some().count(), 0);
     }
 }
