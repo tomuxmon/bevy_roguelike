@@ -8,7 +8,6 @@ use map_generator::*;
 pub fn act(
     actors: Query<(&Team, &Vector2D)>,
     enemies: Query<(Entity, &Team, &Vector2D)>,
-    // TODO: ActComponent instead of ActEvent
     mut act_reader: MessageReader<ActEvent>,
     mut attack_writer: MessageWriter<AttackEvent>,
     mut move_writer: MessageWriter<MoveEvent>,

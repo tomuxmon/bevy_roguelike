@@ -577,6 +577,7 @@ mod tests {
                     tiles_visible: visible,
                     tiles_revealed: HashSet::default(),
                     is_dirty: false,
+                    ..default()
                 },
                 Inventory::with_capacity(4),
                 MovingFovRandom,
@@ -658,5 +659,35 @@ mod tests {
             app.world().get_entity(item).is_ok(),
             "picked-up item should survive map items container cleanup"
         );
+    }
+
+    #[test]
+    fn field_of_view_radius_uses_formula_on_new_and_update() {
+        let formula = LinearFormula::new(
+            1000,
+            [
+                Multiplier {
+                    multiplier: 34,
+                    attribute: RogueAttributeType::Perception,
+                },
+                Multiplier {
+                    multiplier: 10,
+                    attribute: RogueAttributeType::Inteligence,
+                },
+            ],
+        );
+
+        let base_attrs = Attributes::<RogueAttributeType>::with_all(10);
+        let mut fov = FieldOfView::new(formula, &base_attrs);
+        // MIN_RADIUS (2) + floor(10 * (10*34/1000 + 10*10/1000)) = 2 + 4 = 6
+        assert_eq!(fov.radius, 6);
+        assert!(fov.is_dirty);
+
+        fov.is_dirty = false;
+        let boosted = Attributes::<RogueAttributeType>::with_all(20);
+        fov.update(&boosted);
+        // MIN_RADIUS (2) + floor(10 * (20*34/1000 + 20*10/1000)) = 2 + 8 = 10
+        assert_eq!(fov.radius, 10);
+        assert!(fov.is_dirty);
     }
 }

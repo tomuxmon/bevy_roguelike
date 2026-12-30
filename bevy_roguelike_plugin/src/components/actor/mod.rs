@@ -95,7 +95,10 @@ impl Actor {
                 template.evasion.clone(),
                 template.resistance.clone(),
             ),
-            fov: FieldOfView::new(&template.attributes),
+            fov: FieldOfView::new(
+                combat_settings.fov_radius_formula.clone(),
+                &template.attributes,
+            ),
             inventory: Inventory::with_capacity(template.inventory_capacity),
             equipment_display: template.equipment_display.clone(),
             equipment: from_display(&template.equipment_display),
