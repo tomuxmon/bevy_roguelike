@@ -6,19 +6,7 @@ use std::{
     hash::Hash,
 };
 
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Component,
-    Reflect,
-    Serialize,
-    Deserialize,
-)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub struct Multiplier<A: AttributeType> {
     /// multiplier taking into account amount of governing attribute.
     /// multiplier = 100; attribute = 10; will result in multiplier equal to 1.
@@ -32,19 +20,7 @@ impl<A: AttributeType> Multiplier<A> {
     }
 }
 
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Component,
-    Reflect,
-    Serialize,
-    Deserialize,
-)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub struct LinearFormula<A: AttributeType> {
     /// multiplier for the multipliers. 100 means it will be multiplied by 1.
     pub scale: u16,
@@ -87,5 +63,25 @@ impl<A: AttributeType> Display for LinearFormula<A> {
             write!(f, "{}% {}", m.multiplier, m.attribute)?;
         }
         Ok(())
+    }
+}
+
+/// Global combat formulas used to derive [`super::ActionPoints`] and [`super::HitPoints`]
+/// from an entity's [`Attributes`] without cloning formulas onto every entity.
+#[derive(Resource, Debug, Clone, PartialEq, Eq, Reflect)]
+#[reflect(Resource)]
+pub struct CombatFormulas<A: AttributeType> {
+    pub ap_increment_formula: LinearFormula<A>,
+    pub hp_full_formula: LinearFormula<A>,
+    pub hp_regen_increment_formula: LinearFormula<A>,
+}
+
+impl<A: AttributeType> Default for CombatFormulas<A> {
+    fn default() -> Self {
+        Self {
+            ap_increment_formula: LinearFormula::one(),
+            hp_full_formula: LinearFormula::one(),
+            hp_regen_increment_formula: LinearFormula::one(),
+        }
     }
 }

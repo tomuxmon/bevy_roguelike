@@ -3,10 +3,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{fmt::Debug, fmt::Display, hash::Hash};
 
-#[derive(
-    Debug, Default, Clone, PartialEq, Eq, Hash, Component, Reflect, Serialize, Deserialize,
-)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub struct Resist<K: DamageKind> {
     pub kind: K,
     /// Resistance amount in percents. 100 means fully resists specified [`DamageKind`].

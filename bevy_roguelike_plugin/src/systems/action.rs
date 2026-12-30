@@ -60,7 +60,7 @@ pub fn death_read<I: ItemType>(
     actors: Query<(
         &Vector2D,
         &Name,
-        &HitPoints<RogueAttributeType>,
+        &HitPoints,
         &Inventory,
         &Equipment<I>,
     )>,

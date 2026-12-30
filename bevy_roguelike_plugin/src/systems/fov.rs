@@ -13,8 +13,8 @@ pub fn field_of_view_set_visibility(
     visibles: Query<(
         &Vector2D,
         &Children,
-        Option<&ActionPoints<RogueAttributeType>>,
-        Option<&HitPoints<RogueAttributeType>>,
+        Option<&ActionPoints>,
+        Option<&HitPoints>,
     )>,
     mut visible_children: Query<(
         &mut Sprite,

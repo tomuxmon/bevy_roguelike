@@ -3,8 +3,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub struct Rate<A: AttributeType> {
     /// A chance to perform action modifier where 100 means a normal chance.
     pub amount: u8,

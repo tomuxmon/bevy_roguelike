@@ -28,60 +28,54 @@ impl<S, K: DamageKind, A: AttributeType> RoguelikeCombatPlugin<S, K, A> {
 impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugin<S, K, A> {
     fn build(&self, app: &mut App) {
         let running = self.state_running.clone();
-        app.configure_sets(
-            Update,
-            (CombatSet::Prep, CombatSet::Action, CombatSet::PostAction)
-                .chain()
-                .run_if(in_state(running)),
-        )
-        .add_systems(
-            Update,
-            (
-                attributes_update_action_points::<K, A>,
-                attributes_update_hit_points::<K, A>,
+        app.init_resource::<CombatFormulas<A>>()
+            .configure_sets(
+                Update,
+                (CombatSet::Prep, CombatSet::Action, CombatSet::PostAction)
+                    .chain()
+                    .run_if(in_state(running)),
             )
-                .in_set(CombatSet::Prep),
-        )
-        .add_systems(
-            Update,
-            (attack::<K, A>, spend_ap::<A>).in_set(CombatSet::Action),
-        )
-        .add_systems(
-            Update,
-            (
-                damage_hit_points::<A>,
-                idle_rest::<A>.after(damage_hit_points::<A>),
+            .add_systems(
+                Update,
+                (
+                    attributes_update_action_points::<K, A>,
+                    attributes_update_hit_points::<K, A>,
+                )
+                    .in_set(CombatSet::Prep),
             )
-                .in_set(CombatSet::PostAction),
-        )
-        .register_type::<Attributes<A>>()
-        .register_type::<A>()
-        .register_type::<ActionPoints<A>>()
-        .register_type::<ActionPointsDirty>()
-        .register_type::<HitPoints<A>>()
-        .register_type::<HitPointsDirty>()
-        .register_type::<Multiplier<A>>()
-        .register_type::<LinearFormula<A>>()
-        .register_type::<Rate<A>>()
-        .register_type::<ActionCost<A>>()
-        .register_type::<Damage<K, A>>()
-        .register_type::<Protect<K, A>>()
-        .register_type::<Resist<K>>()
-        .register_type::<Protection<K, A>>()
-        .register_type::<Resistance<K>>()
-        .register_type::<Evasion<A>>()
-        .register_type::<Block<K, A>>()
-        .register_type::<StatsComputed<K, A>>()
-        .register_type::<StatsComputedDirty>()
-        .register_type::<K>()
-        .add_message::<SpendAPEvent>()
-        .add_message::<ActionCompletedEvent>()
-        .add_message::<AttackEvent>()
-        .add_message::<AttackOutcomeEvent<K>>()
-        .add_message::<IdleEvent>()
-        .add_message::<DeathEvent>()
-        .add_message::<OverkillEvent>()
-        .add_message::<DamageHitPointsEvent>();
+            .add_systems(Update, (attack::<K, A>, spend_ap).in_set(CombatSet::Action))
+            .add_systems(
+                Update,
+                (damage_hit_points, idle_rest.after(damage_hit_points))
+                    .in_set(CombatSet::PostAction),
+            )
+            .register_type::<CombatFormulas<A>>()
+            .register_type::<Attributes<A>>()
+            .register_type::<A>()
+            .register_type::<ActionPoints>()
+            .register_type::<HitPoints>()
+            .register_type::<Multiplier<A>>()
+            .register_type::<LinearFormula<A>>()
+            .register_type::<Rate<A>>()
+            .register_type::<ActionCost<A>>()
+            .register_type::<Damage<K, A>>()
+            .register_type::<DamageList<K, A>>()
+            .register_type::<Protect<K, A>>()
+            .register_type::<Resist<K>>()
+            .register_type::<Protection<K, A>>()
+            .register_type::<Resistance<K>>()
+            .register_type::<Evasion<A>>()
+            .register_type::<Block<K, A>>()
+            .register_type::<StatsComputed<K, A>>()
+            .register_type::<K>()
+            .add_message::<SpendAPEvent>()
+            .add_message::<ActionCompletedEvent>()
+            .add_message::<AttackEvent>()
+            .add_message::<AttackOutcomeEvent<K>>()
+            .add_message::<IdleEvent>()
+            .add_message::<DeathEvent>()
+            .add_message::<OverkillEvent>()
+            .add_message::<DamageHitPointsEvent>();
     }
 }
 
@@ -355,16 +349,12 @@ mod tests {
             .world_mut()
             .spawn((
                 make_stats(0),
-                ActionPoints::new(LinearFormula::one(), &attrs),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                ActionPoints::new(&LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
-        let initial_hp = app
-            .world()
-            .get::<HitPoints<TestAttr>>(defender)
-            .unwrap()
-            .current();
+        let initial_hp = app.world().get::<HitPoints>(defender).unwrap().current();
 
         app.world_mut().write_message(AttackEvent {
             attacker: unarmed_attacker,
@@ -376,11 +366,7 @@ mod tests {
         });
         app.update();
 
-        let after_hp = app
-            .world()
-            .get::<HitPoints<TestAttr>>(defender)
-            .unwrap()
-            .current();
+        let after_hp = app.world().get::<HitPoints>(defender).unwrap().current();
         assert_eq!(after_hp, initial_hp - 10);
     }
 
@@ -391,8 +377,8 @@ mod tests {
         let defender = app
             .world_mut()
             .spawn(HitPoints::new(
-                LinearFormula::one(),
-                LinearFormula::one(),
+                &LinearFormula::one(),
+                &LinearFormula::one(),
                 &attrs,
             ))
             .id();
@@ -403,7 +389,7 @@ mod tests {
         });
         app.update();
 
-        let hp = app.world().get::<HitPoints<TestAttr>>(defender).unwrap();
+        let hp = app.world().get::<HitPoints>(defender).unwrap();
         assert!(!hp.is_alive());
         assert!(hp.current() <= 0);
     }
@@ -437,7 +423,7 @@ mod tests {
             .id();
 
         let make_ready_ap = || {
-            let mut ap = ActionPoints::new(LinearFormula::one(), &attrs);
+            let mut ap = ActionPoints::new(&LinearFormula::one(), &attrs);
             ap.current_add();
             ap
         };
@@ -461,7 +447,7 @@ mod tests {
                     ..default()
                 },
                 make_ready_ap(),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
@@ -485,7 +471,7 @@ mod tests {
                     ..default()
                 },
                 make_ready_ap(),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
@@ -503,7 +489,7 @@ mod tests {
                     ..default()
                 },
                 make_ready_ap(),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
@@ -520,7 +506,7 @@ mod tests {
                     ..default()
                 },
                 make_ready_ap(),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
@@ -533,7 +519,7 @@ mod tests {
                     ..default()
                 },
                 make_ready_ap(),
-                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                HitPoints::new(&LinearFormula::one(), &LinearFormula::one(), &attrs),
             ))
             .id();
 
@@ -595,8 +581,8 @@ mod tests {
         let defender = app
             .world_mut()
             .spawn(HitPoints::new(
-                LinearFormula::one(),
-                LinearFormula::one(),
+                &LinearFormula::one(),
+                &LinearFormula::one(),
                 &attrs,
             ))
             .id();
@@ -630,6 +616,59 @@ mod tests {
                 defender,
                 amount: 25
             }]
+        );
+    }
+
+    #[test]
+    fn stats_computed_change_updates_hp_and_ap_via_resource_formulas() {
+        let mut app = setup_combat_app();
+        app.insert_resource(CombatFormulas {
+            ap_increment_formula: LinearFormula::new(
+                1000,
+                [Multiplier {
+                    multiplier: 100,
+                    attribute: TestAttr::Dex,
+                }],
+            ),
+            hp_full_formula: LinearFormula::new(
+                1000,
+                [Multiplier {
+                    multiplier: 100,
+                    attribute: TestAttr::Str,
+                }],
+            ),
+            hp_regen_increment_formula: LinearFormula::one(),
+        });
+
+        // Required components on StatsComputed automatically attach ActionPoints & HitPoints
+        let actor = app
+            .world_mut()
+            .spawn(StatsComputed::<TestDamage, TestAttr> {
+                attributes: Attributes::with_all(10),
+                ..default()
+            })
+            .id();
+        app.update();
+
+        // HP_FULL_MIN (20) + 10 * (10*100/1000) = 30
+        assert_eq!(app.world().get::<HitPoints>(actor).unwrap().full(), 30);
+        // AP_INCREMENT_MIN (64) + 10 * (10*100/1000) = 74
+        assert_eq!(
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
+            74
+        );
+
+        // Mutating StatsComputed triggers Changed<StatsComputed> with no dirty marker needed
+        app.world_mut()
+            .get_mut::<StatsComputed<TestDamage, TestAttr>>(actor)
+            .unwrap()
+            .attributes = Attributes::with_all(20);
+        app.update();
+
+        assert_eq!(app.world().get::<HitPoints>(actor).unwrap().full(), 40);
+        assert_eq!(
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
+            84
         );
     }
 }

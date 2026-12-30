@@ -12,8 +12,8 @@ pub fn actors_fill_text_info(
         Entity,
         &Name,
         &Team,
-        &ActionPoints<RogueAttributeType>,
-        &HitPoints<RogueAttributeType>,
+        &ActionPoints,
+        &HitPoints,
         &StatsComputed<RogueDamageKind, RogueAttributeType>,
         &Vector2D,
         Option<&UiTextInfo>,
@@ -71,7 +71,15 @@ pub fn stats_recompute<I: ItemType>(
             &DamageList<RogueDamageKind, RogueAttributeType>,
             &Equipment<I>,
         ),
-        With<StatsComputedDirty>,
+        Or<(
+            Added<StatsComputed<RogueDamageKind, RogueAttributeType>>,
+            Changed<Attributes<RogueAttributeType>>,
+            Changed<Protection<RogueDamageKind, RogueAttributeType>>,
+            Changed<Resistance<RogueDamageKind>>,
+            Changed<Evasion<RogueAttributeType>>,
+            Changed<DamageList<RogueDamageKind, RogueAttributeType>>,
+            Changed<Equipment<I>>,
+        )>,
     >,
     items_atr: Query<&Attributes<RogueAttributeType>, (With<I>, Without<Vector2D>)>,
     items_prt: Query<
@@ -123,10 +131,6 @@ pub fn stats_recompute<I: ItemType>(
         }
         stats.damage = damage;
 
-        cmd.entity(id).remove::<StatsComputedDirty>().insert((
-            ActionPointsDirty {},
-            HitPointsDirty {},
-            FieldOfViewDirty {},
-        ));
+        cmd.entity(id).insert(FieldOfViewDirty {});
     }
 }

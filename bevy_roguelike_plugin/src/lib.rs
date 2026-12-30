@@ -168,6 +168,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 .in_set(RoguelikeSet::Render),
         )
         .add_systems(OnExit(running), Self::cleanup_map)
+        .register_type::<Actor>()
         .register_type::<Vector2D>()
         .register_type::<RenderInfo>()
         .register_type::<RenderInfoEquiped>()
@@ -417,16 +418,22 @@ impl<T: StateNext> RoguelikePlugin<T> {
             bevy::log::error!("no combat settings loaded; aborting map creation");
             return;
         };
+        let combat_formulas = CombatFormulas {
+            ap_increment_formula: combat_settings.ap_increment_formula.clone(),
+            hp_full_formula: combat_settings.hp_full_formula.clone(),
+            hp_regen_increment_formula: combat_settings.hp_regen_increment_formula.clone(),
+        };
 
         if let Some(player_template) =
             actor_templates.get(&asset_server.load("actors/human.actor.ron"))
         {
             let team_player = 1;
             cmd.spawn((
-                Actor::new(
+                Actor::from_template(
                     &asset_server,
                     player_template,
                     combat_settings,
+                    &combat_formulas,
                     team_player,
                     info.player_start,
                 ),
@@ -452,10 +459,11 @@ impl<T: StateNext> RoguelikePlugin<T> {
                             actor_templates[rng.random_range(0..actor_templates.len())];
                         let team_monster = 1 + rng.random_range(2..4);
                         enms.spawn((
-                            Actor::new(
+                            Actor::from_template(
                                 &asset_server,
                                 monster_template,
                                 combat_settings,
+                                &combat_formulas,
                                 team_monster,
                                 mpt,
                             ),
@@ -465,6 +473,8 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 }
             })
             .id();
+
+        cmd.insert_resource(combat_formulas);
 
         cmd.insert_resource(RogueMap(map));
         cmd.insert_resource(info);
