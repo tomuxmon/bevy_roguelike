@@ -15,6 +15,16 @@ pub struct RoguelikeCombatPlugin<S, K: DamageKind, A: AttributeType> {
     pub phantom_2: PhantomData<A>,
 }
 
+impl<S, K: DamageKind, A: AttributeType> RoguelikeCombatPlugin<S, K, A> {
+    pub fn new(state_running: S) -> Self {
+        Self {
+            state_running,
+            phantom_1: PhantomData,
+            phantom_2: PhantomData,
+        }
+    }
+}
+
 impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugin<S, K, A> {
     fn build(&self, app: &mut App) {
         let running = self.state_running.clone();
@@ -70,5 +80,329 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
         .add_message::<IdleEvent>()
         .add_message::<DeathEvent>()
         .add_message::<DamageHitPointsEvent>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rng::RogueRng;
+    use bevy::platform::collections::HashMap;
+    use bevy::state::app::StatesPlugin;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+    use serde::{Deserialize, Serialize};
+    use std::fmt::Display;
+    use strum_macros::EnumIter;
+
+    #[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
+    enum TestState {
+        #[default]
+        Running,
+    }
+
+    #[derive(
+        Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Component, Reflect, Serialize,
+        Deserialize, EnumIter,
+    )]
+    #[reflect(Component)]
+    enum TestAttr {
+        #[default]
+        Str,
+        Dex,
+    }
+    impl Display for TestAttr {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                TestAttr::Str => f.write_str("str"),
+                TestAttr::Dex => f.write_str("dex"),
+            }
+        }
+    }
+    impl AttributeType for TestAttr {}
+
+    #[derive(
+        Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Component, Reflect, Serialize, Deserialize,
+    )]
+    #[reflect(Component)]
+    enum TestDamage {
+        #[default]
+        Slash,
+        Fire,
+    }
+    impl Display for TestDamage {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{:?}", self)
+        }
+    }
+    impl DamageKind for TestDamage {}
+
+    fn setup_combat_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<TestState>()
+            .insert_resource(RogueRng(StdRng::seed_from_u64(12345)))
+            .add_plugins(RoguelikeCombatPlugin::<TestState, TestDamage, TestAttr>::new(
+                TestState::Running,
+            ));
+        app
+    }
+
+    #[test]
+    fn action_cost_handles_zero_multiplier_without_panic() {
+        let cost = ActionCost::<TestAttr> {
+            cost: 120,
+            multiplier_inverted: LinearFormula {
+                scale: 100,
+                multipliers: vec![Multiplier {
+                    multiplier: 100,
+                    attribute: TestAttr::Dex,
+                }],
+            },
+        };
+        let zero_attrs = Attributes::<TestAttr>::with_all(0);
+        assert_eq!(cost.compute(&zero_attrs), 120);
+    }
+
+    #[test]
+    fn evade_and_block_handle_zero_rates_without_panic() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let zero_attrs = Attributes::<TestAttr>::with_all(0);
+        let dmg = Damage::<TestDamage, TestAttr> {
+            kind: TestDamage::Slash,
+            amount: 5..10,
+            amount_multiplier: LinearFormula::one(),
+            hit_cost: ActionCost {
+                cost: 100,
+                multiplier_inverted: LinearFormula::one(),
+            },
+            hit_chance: Rate {
+                amount: 0,
+                multiplier: LinearFormula::one(),
+            },
+        };
+
+        let zero_evasion = Evasion::<TestAttr> {
+            cost: ActionCost {
+                cost: 32,
+                multiplier_inverted: LinearFormula::one(),
+            },
+            chance: Rate {
+                amount: 0,
+                multiplier: LinearFormula::one(),
+            },
+        };
+        assert_eq!(
+            zero_evasion.try_evade(&dmg, &zero_attrs, &zero_attrs, &mut rng),
+            (false, 0)
+        );
+
+        let positive_evasion = Evasion::<TestAttr> {
+            cost: ActionCost {
+                cost: 32,
+                multiplier_inverted: LinearFormula::one(),
+            },
+            chance: Rate {
+                amount: 50,
+                multiplier: LinearFormula::one(),
+            },
+        };
+        assert_eq!(
+            positive_evasion.try_evade(&dmg, &zero_attrs, &zero_attrs, &mut rng),
+            (true, 32)
+        );
+
+        let positive_block = Block::<TestDamage, TestAttr> {
+            block_type: vec![TestDamage::Slash],
+            cost: ActionCost {
+                cost: 40,
+                multiplier_inverted: LinearFormula::one(),
+            },
+            chance: Rate {
+                amount: 50,
+                multiplier: LinearFormula::one(),
+            },
+        };
+        assert_eq!(
+            positive_block.try_block(&dmg, &zero_attrs, &zero_attrs, &mut rng),
+            (true, 40)
+        );
+    }
+
+    #[test]
+    fn attributes_add_preserves_rhs_keys_and_saturates() {
+        let a = Attributes {
+            list: HashMap::from([(TestAttr::Str, 250)]),
+        };
+        let b = Attributes {
+            list: HashMap::from([(TestAttr::Str, 20), (TestAttr::Dex, 7)]),
+        };
+        let sum = a + b;
+        assert_eq!(sum.get(&TestAttr::Str), 255);
+        assert_eq!(sum.get(&TestAttr::Dex), 7);
+        assert_eq!(format!("{}", sum), "str +255, dex +7");
+    }
+
+    #[test]
+    fn resistance_ingest_merges_by_damage_kind_and_caps_at_100() {
+        let mut res = Resistance::new([
+            Resist {
+                kind: TestDamage::Slash,
+                percent: 40,
+            },
+            Resist {
+                kind: TestDamage::Fire,
+                percent: 80,
+            },
+        ]);
+        res.ingest(&Resistance::new([
+            Resist {
+                kind: TestDamage::Slash,
+                percent: 30,
+            },
+            Resist {
+                kind: TestDamage::Fire,
+                percent: 50,
+            },
+        ]));
+        assert_eq!(res.amounts.len(), 2);
+        assert_eq!(
+            res.amounts
+                .iter()
+                .find(|r| r.kind == TestDamage::Slash)
+                .unwrap()
+                .percent,
+            70
+        );
+        assert_eq!(
+            res.amounts
+                .iter()
+                .find(|r| r.kind == TestDamage::Fire)
+                .unwrap()
+                .percent,
+            100
+        );
+        assert_eq!(format!("{}", res), "Slash +70, Fire +100");
+    }
+
+    #[test]
+    fn protection_display_formats_cleanly_with_and_without_formula() {
+        let prot = Protection::new([
+            Protect {
+                kind: TestDamage::Slash,
+                amount: 5,
+                amount_multiplier: LinearFormula::one(),
+            },
+            Protect {
+                kind: TestDamage::Fire,
+                amount: 2,
+                amount_multiplier: LinearFormula::new(
+                    100,
+                    [Multiplier {
+                        multiplier: 80,
+                        attribute: TestAttr::Str,
+                    }],
+                ),
+            },
+        ]);
+        assert_eq!(format!("{}", prot), "Slash +5, Fire +2 (80% str)");
+    }
+
+    #[test]
+    fn multiple_attacks_in_same_frame_all_process_after_early_miss() {
+        let mut app = setup_combat_app();
+        let attrs = Attributes::<TestAttr>::with_all(10);
+
+        let make_stats = |damage_amount: i32| StatsComputed::<TestDamage, TestAttr> {
+            attributes: attrs.clone(),
+            protection: Protection::default(),
+            resistance: Resistance::default(),
+            evasion: Evasion {
+                cost: ActionCost {
+                    cost: 10,
+                    multiplier_inverted: LinearFormula::one(),
+                },
+                chance: Rate {
+                    amount: 0,
+                    multiplier: LinearFormula::one(),
+                },
+            },
+            block: vec![],
+            damage: vec![Damage {
+                kind: TestDamage::Slash,
+                amount: damage_amount..damage_amount + 1,
+                amount_multiplier: LinearFormula::one(),
+                hit_cost: ActionCost {
+                    cost: 100,
+                    multiplier_inverted: LinearFormula::one(),
+                },
+                hit_chance: Rate {
+                    amount: 100,
+                    multiplier: LinearFormula::one(),
+                },
+            }],
+        };
+
+        // Attacker with no damage (would previously `return` and drop the second attack)
+        let unarmed_attacker = app
+            .world_mut()
+            .spawn(StatsComputed::<TestDamage, TestAttr>::default())
+            .id();
+        let real_attacker = app.world_mut().spawn(make_stats(10)).id();
+        let defender = app
+            .world_mut()
+            .spawn((
+                make_stats(0),
+                ActionPoints::new(LinearFormula::one(), &attrs),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+            ))
+            .id();
+
+        let initial_hp = app
+            .world()
+            .get::<HitPoints<TestAttr>>(defender)
+            .unwrap()
+            .current();
+
+        app.world_mut().write_message(AttackEvent {
+            attacker: unarmed_attacker,
+            defender,
+        });
+        app.world_mut().write_message(AttackEvent {
+            attacker: real_attacker,
+            defender,
+        });
+        app.update();
+
+        let after_hp = app
+            .world()
+            .get::<HitPoints<TestAttr>>(defender)
+            .unwrap()
+            .current();
+        assert_eq!(after_hp, initial_hp - 10);
+    }
+
+    #[test]
+    fn huge_damage_does_not_wrap_to_healing() {
+        let mut app = setup_combat_app();
+        let attrs = Attributes::<TestAttr>::with_all(10);
+        let defender = app
+            .world_mut()
+            .spawn(HitPoints::new(
+                LinearFormula::one(),
+                LinearFormula::one(),
+                &attrs,
+            ))
+            .id();
+
+        app.world_mut().write_message(DamageHitPointsEvent {
+            defender,
+            amount: u16::MAX,
+        });
+        app.update();
+
+        let hp = app.world().get::<HitPoints<TestAttr>>(defender).unwrap();
+        assert!(!hp.is_alive());
+        assert!(hp.current() <= 0);
     }
 }

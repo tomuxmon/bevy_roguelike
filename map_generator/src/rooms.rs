@@ -1,6 +1,6 @@
 use super::prelude::*;
 
-const DEFAULT_R0OM_SIZE_RATIO: f32 = 0.19;
+const DEFAULT_ROOM_SIZE_RATIO: f32 = 0.19;
 const DEFAULT_ROOM_COUNT_RATIO: f32 = 0.017;
 
 pub struct RoomsGenerator {
@@ -10,7 +10,7 @@ pub struct RoomsGenerator {
 impl Default for RoomsGenerator {
     fn default() -> Self {
         Self {
-            room_size_ratio: DEFAULT_R0OM_SIZE_RATIO,
+            room_size_ratio: DEFAULT_ROOM_SIZE_RATIO,
             room_count_ratio: DEFAULT_ROOM_COUNT_RATIO,
         }
     }
@@ -31,15 +31,13 @@ impl MapGenerator for RoomsGenerator {
                 }
             });
         }
-        carve_coriddors(&mut map, rooms);
+        carve_corridors(&mut map, rooms);
 
         map
     }
 }
 
-fn carve_coriddors(map: &mut Map, rooms: Vec<Rect>) {
-    // NOTE: huh.. we can do that in rust?
-    let mut rooms = rooms;
+fn carve_corridors(map: &mut Map, mut rooms: Vec<Rect>) {
     rooms.sort_by_key(|a| a.get_center().y);
     for (i, room) in rooms.iter().enumerate().skip(1) {
         let prev = rooms[i - 1].get_center();

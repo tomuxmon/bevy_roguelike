@@ -66,28 +66,24 @@ pub fn attack<K: DamageKind, A: AttributeType>(
     mut rng: ResMut<RogueRng>,
 ) {
     for e in attack_reader.read() {
-        let attacker_stats = if let Ok(attacker) = attackers.get(e.attacker) {
-            attacker
-        } else {
+        let Ok(attacker_stats) = attackers.get(e.attacker) else {
             log::info!(
                 "Attacker Not Found (id: {:?}). Probably died recently.",
                 e.attacker
             );
-            return;
+            continue;
         };
-        let (defender_stats, defender_ap) = if let Ok(defender) = defenders.get(e.defender) {
-            defender
-        } else {
+        let Ok((defender_stats, defender_ap)) = defenders.get(e.defender) else {
             log::info!(
                 "Defender Not Found (id: {:?}). Probably died recently.",
                 e.defender
             );
-            return;
+            continue;
         };
 
         if attacker_stats.damage.is_empty() {
             log::error!("attacker has no damage.");
-            return;
+            continue;
         }
 
         let rng = &mut *rng;
@@ -116,11 +112,12 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                 // spawn event?
                 ap_spend_writer.write(SpendAPEvent::new(e.defender, evade_cost));
                 log::trace!("attack evaded with cost {}", evade_cost);
-                return;
+                continue;
             } else {
                 // TODO: roll crit hit (hit rate vs evade rate)
             }
 
+            let mut was_blocked = false;
             for block in defender_stats.block.iter() {
                 let (blocked, block_cost) = block.try_block(
                     damage,
@@ -133,8 +130,12 @@ pub fn attack<K: DamageKind, A: AttributeType>(
                     // spawn event?
                     ap_spend_writer.write(SpendAPEvent::new(e.defender, block_cost));
                     log::trace!("attack blocked with cost {}", block_cost);
-                    return;
+                    was_blocked = true;
+                    break;
                 }
+            }
+            if was_blocked {
+                continue;
             }
         }
 
@@ -161,7 +162,7 @@ pub fn attack<K: DamageKind, A: AttributeType>(
             );
             // TODO: spawn clinc animation
             // spawn event?
-            return;
+            continue;
         }
 
         let resist = defender_stats
@@ -175,13 +176,21 @@ pub fn attack<K: DamageKind, A: AttributeType>(
             / 100.;
 
         true_damage = (true_damage as f32 * (1. - resist)) as i32;
+        if true_damage < 1 {
+            log::trace!(
+                "damage negated with resistance. damage after resistance {}",
+                true_damage
+            );
+            continue;
+        }
 
+        let amount = u16::try_from(true_damage).unwrap_or(u16::MAX);
         damage_writer.write(DamageHitPointsEvent {
             defender: e.defender,
-            amount: true_damage as u16,
+            amount,
         });
 
-        log::trace!("attack damage {}", true_damage);
+        log::trace!("attack damage {}", amount);
     }
 }
 
@@ -193,7 +202,8 @@ pub fn damage_hit_points<A: AttributeType>(
     for e in damage_reader.read() {
         if let Ok(mut hp) = actors.get_mut(e.defender) {
             if hp.is_alive() {
-                hp.apply(-(e.amount as i16));
+                let amount = i16::try_from(e.amount).unwrap_or(i16::MAX);
+                hp.apply(-amount);
                 if !hp.is_alive() {
                     death_writer.write(DeathEvent { actor: e.defender });
                 }

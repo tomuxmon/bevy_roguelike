@@ -47,10 +47,14 @@ impl<A: AttributeType> Default for Attributes<A> {
 impl<A: AttributeType> Add for Attributes<A> {
     type Output = Attributes<A>;
 
-    fn add(self, rhs: Self) -> Self::Output {
-        Self {
-            list: HashMap::from_iter(self.list.iter().map(|(t, v)| (t.clone(), *v + rhs.get(t)))),
+    fn add(mut self, rhs: Self) -> Self::Output {
+        for (attr, val) in rhs.list {
+            self.list
+                .entry(attr)
+                .and_modify(|v| *v = v.saturating_add(val))
+                .or_insert(val);
         }
+        self
     }
 }
 impl<A: AttributeType> Sum for Attributes<A> {
@@ -59,14 +63,17 @@ impl<A: AttributeType> Sum for Attributes<A> {
     }
 }
 impl<A: AttributeType> Display for Attributes<A> {
-    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            self.list
-                .iter()
-                .map(|(attribute_type, &amount)| format!("{} +{}", attribute_type, amount))
-                .fold("".to_string(), |acc, x| format!("{}, {}", x, acc))
-        )
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut first = true;
+        for attr in A::iter() {
+            if let Some(&amount) = self.list.get(&attr) {
+                if !first {
+                    f.write_str(", ")?;
+                }
+                first = false;
+                write!(f, "{} +{}", attr, amount)?;
+            }
+        }
+        Ok(())
     }
 }

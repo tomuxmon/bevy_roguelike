@@ -15,6 +15,7 @@ use std::{fmt::Debug, fmt::Display, hash::Hash};
     Serialize,
     Deserialize,
 )]
+#[reflect(Component)]
 pub struct Protect<K: DamageKind, A: AttributeType> {
     pub kind: K,
     pub amount_multiplier: LinearFormula<A>,
@@ -27,9 +28,16 @@ impl<K: DamageKind, A: AttributeType> Protect<K, A> {
     }
 }
 impl<K: DamageKind, A: AttributeType> Display for Protect<K, A> {
-    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
-        // TODO: also write formula if present
-        write!(f, "{} +{}", self.kind, self.amount)
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.amount_multiplier.multipliers.is_empty() {
+            write!(f, "{} +{}", self.kind, self.amount)
+        } else {
+            write!(
+                f,
+                "{} +{} ({})",
+                self.kind, self.amount, self.amount_multiplier
+            )
+        }
     }
 }
 
@@ -62,14 +70,13 @@ impl<K: DamageKind, A: AttributeType> Protection<K, A> {
     }
 }
 impl<K: DamageKind, A: AttributeType> Display for Protection<K, A> {
-    fn fmt<'a>(&self, f: &mut std::fmt::Formatter<'a>) -> std::fmt::Result {
-        write!(
-            f,
-            "{}",
-            self.amounts
-                .iter()
-                .map(|p| format!("{}", p))
-                .fold("".to_string(), |acc, x| format!("{}, {}", x, acc))
-        )
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, p) in self.amounts.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{}", p)?;
+        }
+        Ok(())
     }
 }

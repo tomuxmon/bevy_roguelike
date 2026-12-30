@@ -19,16 +19,37 @@ pub struct Map {
 }
 
 impl Map {
+    pub const NEIGHBOR_DELTAS: [IVec2; 8] = [
+        IVec2::new(-1, 1),
+        IVec2::new(0, 1),
+        IVec2::new(1, 1),
+        IVec2::new(-1, 0),
+        IVec2::new(1, 0),
+        IVec2::new(-1, -1),
+        IVec2::new(0, -1),
+        IVec2::new(1, -1),
+    ];
+
+    pub const WASD_NEIGHBOR_DELTAS: [IVec2; 4] = [
+        IVec2::new(0, 1),
+        IVec2::new(-1, 0),
+        IVec2::new(1, 0),
+        IVec2::new(0, -1),
+    ];
+
     pub(crate) fn filled_with(size: IVec2, tile: Tile) -> Self {
+        assert!(size.x >= 0 && size.y >= 0, "map size must be non-negative");
         Self {
             size,
-            tiles: vec![tile; (size.x * size.y) as usize],
+            tiles: vec![tile; (size.x as usize) * (size.y as usize)],
         }
     }
 
     pub(crate) fn random_noise(size: IVec2, rng: &mut StdRng) -> Self {
-        let mut tiles = Vec::new();
-        for _ in 0..size.x * size.y {
+        assert!(size.x >= 0 && size.y >= 0, "map size must be non-negative");
+        let count = (size.x as usize) * (size.y as usize);
+        let mut tiles = Vec::with_capacity(count);
+        for _ in 0..count {
             let roll = rng.random_range(0..=100);
             tiles.push(if roll > 55 { Tile::Floor } else { Tile::Wall })
         }
@@ -93,28 +114,12 @@ impl Map {
     /// |(-1, 1)|(0, 1)|(1, 1)|
     /// |(-1, 0)|tile|(1, 0)|
     /// |(-1, -1)|(0, -1)|(1, -1)|
-    pub fn get_neighbor_deltas() -> [IVec2; 8] {
-        // TODO: should be static or const (not fn) but still be vectors :\
-        [
-            IVec2::new(-1, 1),
-            IVec2::new(0, 1),
-            IVec2::new(1, 1),
-            IVec2::new(-1, 0),
-            IVec2::new(1, 0),
-            IVec2::new(-1, -1),
-            IVec2::new(0, -1),
-            IVec2::new(1, -1),
-        ]
+    pub const fn get_neighbor_deltas() -> [IVec2; 8] {
+        Self::NEIGHBOR_DELTAS
     }
 
-    pub fn get_wasd_neighbor_deltas() -> [IVec2; 4] {
-        // TODO: should be static or const (not fn) but still be vectors :\
-        [
-            IVec2::new(0, 1),
-            IVec2::new(-1, 0),
-            IVec2::new(1, 0),
-            IVec2::new(0, -1),
-        ]
+    pub const fn get_wasd_neighbor_deltas() -> [IVec2; 4] {
+        Self::WASD_NEIGHBOR_DELTAS
     }
     pub fn size(&self) -> IVec2 {
         self.size

@@ -29,7 +29,13 @@ impl<K: DamageKind, A: AttributeType> Block<K, A> {
         }
         let rate_block = self.chance.compute(self_attributes);
         let rate_hit = damage.hit_chance.compute(attacker_attributes);
-        let blocked = rng.random_ratio(rate_block.min(rate_hit) as u32, rate_hit as u32);
+        let blocked = if rate_block <= 0 {
+            false
+        } else if rate_hit <= 0 {
+            true
+        } else {
+            rng.random_ratio(rate_block.min(rate_hit) as u32, rate_hit as u32)
+        };
         bevy::log::trace!(
             "block rate {}, hit rate {}, blocked {}",
             rate_block,

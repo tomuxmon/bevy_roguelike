@@ -45,7 +45,7 @@ fn iteration(map: &mut Map) {
 }
 
 fn count_neighbors(map: &Map, pt: IVec2) -> usize {
-    Map::get_neighbor_deltas()
+    Map::NEIGHBOR_DELTAS
         .map(|nb| pt + nb)
         .iter()
         .filter(|nb| map.is_in_bounds(**nb) && map[**nb] == Tile::Wall)

@@ -1,4 +1,3 @@
-#![allow(clippy::forget_non_drop)] // https://github.com/bevyengine/bevy/issues/4601
 use super::*;
 use bevy::prelude::*;
 
