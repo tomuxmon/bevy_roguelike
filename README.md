@@ -17,8 +17,6 @@ If you would like to try it in the browser (inspiration from [bevy_game_template
 
 Check out the [live version here](https://tomuxmon.github.io/bevy_roguelike/).
 
-You can also run and debug it inside VS Code with breakpoints and all the goodness. [launch.json](.vscode/launch.json) together with a couple of extensions allows that. Personally, I just use [rust-extension-pack](https://marketplace.visualstudio.com/items?itemName=Zerotaskx.rust-extension-pack).
-
 ### Controls
 
 - `up` / `down` / `left` / `right` keys for movement and attack
