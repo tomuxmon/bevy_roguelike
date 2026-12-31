@@ -6,11 +6,7 @@ pub const HP_FULL_MIN: i16 = 20;
 pub const HP_REGEN_READY_DEFAULT: i16 = 128;
 pub const HP_REGEN_INCREMENT_MIN: i16 = 16;
 
-#[derive(Default, Component, Reflect)]
-#[reflect(Component)]
-pub struct HitPointsDirty;
-
-#[derive(Default, Debug, Clone, Eq, PartialEq, Hash, Component, Reflect)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Component, Reflect)]
 #[reflect(Component)]
 pub struct HitPoints<A: AttributeType> {
     is_alive: bool,
@@ -24,6 +20,22 @@ pub struct HitPoints<A: AttributeType> {
     full_formula: LinearFormula<A>,
     regen_increment_formula: LinearFormula<A>,
 }
+
+impl<A: AttributeType> Default for HitPoints<A> {
+    fn default() -> Self {
+        Self {
+            is_alive: true,
+            full: HP_FULL_MIN,
+            current: HP_FULL_MIN,
+            regen_ready: HP_REGEN_READY_DEFAULT,
+            regen_current: 0,
+            regen_increment: HP_REGEN_INCREMENT_MIN,
+            full_formula: LinearFormula::default(),
+            regen_increment_formula: LinearFormula::default(),
+        }
+    }
+}
+
 impl<A: AttributeType> HitPoints<A> {
     pub fn new(
         full_formula: LinearFormula<A>,
@@ -42,8 +54,13 @@ impl<A: AttributeType> HitPoints<A> {
             regen_increment_formula,
         }
     }
+
     pub fn update(&mut self, atr: &Attributes<A>) {
-        let current_ratio = self.current as f32 / self.full as f32;
+        let current_ratio = if self.full > 0 {
+            self.current as f32 / self.full as f32
+        } else {
+            1.0
+        };
         self.full = HP_FULL_MIN + self.full_formula.compute(atr) as i16;
         self.current = (current_ratio * self.full as f32) as i16;
         self.regen_ready = HP_REGEN_READY_DEFAULT;

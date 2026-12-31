@@ -168,6 +168,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 .in_set(RoguelikeSet::Render),
         )
         .add_systems(OnExit(running), Self::cleanup_map)
+        .register_type::<Actor>()
         .register_type::<Vector2D>()
         .register_type::<RenderInfo>()
         .register_type::<RenderInfoEquiped>()
@@ -423,7 +424,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
         {
             let team_player = 1;
             cmd.spawn((
-                Actor::new(
+                Actor::from_template(
                     &asset_server,
                     player_template,
                     combat_settings,
@@ -452,7 +453,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
                             actor_templates[rng.random_range(0..actor_templates.len())];
                         let team_monster = 1 + rng.random_range(2..4);
                         enms.spawn((
-                            Actor::new(
+                            Actor::from_template(
                                 &asset_server,
                                 monster_template,
                                 combat_settings,

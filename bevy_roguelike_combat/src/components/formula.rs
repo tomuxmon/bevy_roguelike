@@ -6,19 +6,7 @@ use std::{
     hash::Hash,
 };
 
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Component,
-    Reflect,
-    Serialize,
-    Deserialize,
-)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub struct Multiplier<A: AttributeType> {
     /// multiplier taking into account amount of governing attribute.
     /// multiplier = 100; attribute = 10; will result in multiplier equal to 1.
@@ -32,19 +20,7 @@ impl<A: AttributeType> Multiplier<A> {
     }
 }
 
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Component,
-    Reflect,
-    Serialize,
-    Deserialize,
-)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub struct LinearFormula<A: AttributeType> {
     /// multiplier for the multipliers. 100 means it will be multiplied by 1.
     pub scale: u16,

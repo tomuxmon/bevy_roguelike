@@ -146,7 +146,6 @@ pub fn equip_owned_add<I: ItemType>(
                 cmd.entity(item_entity).insert(ItemEquipedOwned {
                     actor: actor_entity,
                 });
-                cmd.entity(actor_entity).insert(StatsComputedDirty {});
             }
         }
     }
@@ -158,15 +157,14 @@ pub fn equip_owned_remove<I: ItemType>(
     items: Query<(Entity, &ItemEquipedOwned), With<I>>,
 ) {
     for (item_entity, owned) in items.iter() {
-        if let Ok((actor_entity, equipment)) = equipments.get(owned.actor) {
+        if let Ok((_, equipment)) = equipments.get(owned.actor) {
             if !equipment.iter_some().any(|(_, e)| e == item_entity) {
                 cmd.entity(item_entity).remove::<ItemEquipedOwned>();
-                cmd.entity(actor_entity).insert(StatsComputedDirty {});
             }
         } else {
             cmd.entity(item_entity).remove::<ItemEquipedOwned>();
             bevy::log::info!(
-                "item owner actor entity not found. could not add StatsComputedDirty. actor probably dead."
+                "item owner actor entity not found. actor probably dead."
             );
         }
     }

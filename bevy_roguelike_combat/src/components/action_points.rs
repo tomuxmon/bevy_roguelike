@@ -7,11 +7,7 @@ pub const AP_IDLE_COST_DEFAULT: i16 = 64;
 pub const AP_TURN_READY_DEFAULT: i16 = 128;
 pub const AP_INCREMENT_MIN: i16 = 64;
 
-#[derive(Default, Component, Reflect)]
-#[reflect(Component)]
-pub struct ActionPointsDirty;
-
-#[derive(Default, Debug, Clone, Eq, PartialEq, Hash, Component, Reflect)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Component, Reflect)]
 #[reflect(Component)]
 pub struct ActionPoints<A: AttributeType> {
     turn_ready: i16,
@@ -19,6 +15,18 @@ pub struct ActionPoints<A: AttributeType> {
     increment: i16,
     increment_formula: LinearFormula<A>,
 }
+
+impl<A: AttributeType> Default for ActionPoints<A> {
+    fn default() -> Self {
+        Self {
+            turn_ready: AP_TURN_READY_DEFAULT,
+            current: 0,
+            increment: AP_INCREMENT_MIN,
+            increment_formula: LinearFormula::default(),
+        }
+    }
+}
+
 impl<A: AttributeType> ActionPoints<A> {
     pub fn new(increment_formula: LinearFormula<A>, atr: &Attributes<A>) -> Self {
         Self {
@@ -28,6 +36,7 @@ impl<A: AttributeType> ActionPoints<A> {
             current: 0,
         }
     }
+
     pub fn update(&mut self, atr: &Attributes<A>) {
         self.turn_ready = AP_TURN_READY_DEFAULT;
         self.increment = AP_INCREMENT_MIN + self.increment_formula.compute(atr) as i16;

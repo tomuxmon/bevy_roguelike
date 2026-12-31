@@ -59,33 +59,34 @@ fn from_display<I: ItemType>(display: &EquipmentDisplay<I>) -> Equipment<I> {
     Equipment { items }
 }
 
-#[derive(Bundle)]
-pub struct Actor {
-    name: Name,
-    team: Team,
-    state: TurnState,
-    combat: Combat<RogueDamageKind, RogueAttributeType>,
-    fov: FieldOfView,
-    position: Vector2D,
-    render_info: RenderInfo,
-    equipment_display: EquipmentDisplay<RogueItemType>,
-    equipment: Equipment<RogueItemType>,
-    inventory: Inventory,
-}
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Component, Reflect)]
+#[reflect(Component)]
+#[require(
+    Team,
+    TurnState,
+    FieldOfView,
+    Inventory,
+    Equipment<RogueItemType>,
+    EquipmentDisplay<RogueItemType>,
+    Vector2D,
+)]
+pub struct Actor;
+
 impl Actor {
-    /// Creates a new [`Actor`] using specified [`ActorTemplate`].
-    pub fn new(
+    /// Creates the component bundle for spawning an actor from an [`ActorTemplate`].
+    pub fn from_template(
         asset_server: &AssetServer,
         template: &ActorTemplate,
         combat_settings: &CombatSettings,
         team: u32,
         position: IVec2,
-    ) -> Self {
-        Self {
-            name: Name::new(template.render.name.clone()),
-            team: Team::new(team),
-            state: TurnState::default(),
-            combat: Combat::new(
+    ) -> impl Bundle {
+        (
+            Actor,
+            Name::new(template.render.name.clone()),
+            Team::new(team),
+            TurnState::default(),
+            combat_components(
                 &template.attributes,
                 combat_settings.ap_increment_formula.clone(),
                 combat_settings.hp_full_formula.clone(),
@@ -95,15 +96,15 @@ impl Actor {
                 template.evasion.clone(),
                 template.resistance.clone(),
             ),
-            fov: FieldOfView::new(
+            FieldOfView::new(
                 combat_settings.fov_radius_formula.clone(),
                 &template.attributes,
             ),
-            inventory: Inventory::with_capacity(template.inventory_capacity),
-            equipment_display: template.equipment_display.clone(),
-            equipment: from_display(&template.equipment_display),
-            position: Vector2D::from(position),
-            render_info: RenderInfo {
+            Inventory::with_capacity(template.inventory_capacity),
+            template.equipment_display.clone(),
+            from_display(&template.equipment_display),
+            Vector2D::from(position),
+            RenderInfo {
                 texture: asset_server.load(template.render.texture_path.clone()),
                 cosmetic_textures: template
                     .render
@@ -113,7 +114,7 @@ impl Actor {
                     .collect(),
                 z: 2.,
             },
-        }
+        )
     }
 }
 
