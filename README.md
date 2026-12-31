@@ -9,6 +9,7 @@ Meet my new baby. It lives [here](https://tomuxmon.github.io/bevy_roguelike/). A
 To run this game locally you need [rust installed](https://www.rust-lang.org/tools/install). Then you can run it with:
 
 - `cargo run` (the usual rust build)
+- `cargo run --features debug` (enables the `bevy-inspector-egui` world inspector and `Update` schedule ambiguity detection)
 
 If you would like to try it in the browser (inspiration from [bevy_game_template](https://github.com/NiklasEi/bevy_game_template)) you will also need to [install trunk](https://trunkrs.dev/#install), add `wasm32-unknown-unknown` rust target with `rustup target add wasm32-unknown-unknown` command. Then you can try it with:
 
@@ -19,8 +20,6 @@ Check out the [live version here](https://tomuxmon.github.io/bevy_roguelike/).
 You can also run and debug it inside VS Code with breakpoints and all the goodness. [launch.json](.vscode/launch.json) together with a couple of extensions allows that. Personally, I just use [rust-extension-pack](https://marketplace.visualstudio.com/items?itemName=Zerotaskx.rust-extension-pack).
 
 ### Controls
-
-![keybindings overlay](keybindings.png)
 
 - `up` / `down` / `left` / `right` keys for movement and attack
 - `space` skip turn
@@ -36,13 +35,15 @@ You can also run and debug it inside VS Code with breakpoints and all the goodne
 
 - `hover` over an item in the inventory / equipment to display a hover tip
 - `mouse click` an item to equip / unequip it
+- `drag` the inventory window to reposition it (position is retained across close/reopen)
 
 ## implementation details
 
-This project was developed with an effort to separate distinct concerns into crates as much as possible. Same as the Bevy engine does it. There are 3 noteworthy crates usable independently:
+This project was developed with an effort to separate distinct concerns into crates as much as possible. Same as the Bevy engine does it. There are 4 noteworthy crates usable independently:
 
 - [bevy_inventory](bevy_inventory/)
 - [bevy_inventory_ui](bevy_inventory_ui/)
+- [bevy_roguelike_turns](bevy_roguelike_turns/)
 - [bevy_roguelike_combat](bevy_roguelike_combat/)
 
 Separate crates are discussed below.
@@ -54,14 +55,30 @@ This crate contains a basic implementation of the inventory and equipment contai
 ```rust
 //...
 
-pub trait ItemType: Component + Copy + Clone + Eq + Hash + Debug + Default {}
+pub trait ItemType:
+    Component
+    + Copy
+    + Clone
+    + Eq
+    + Hash
+    + Debug
+    + Default
+    + Reflect
+    + FromReflect
+    + Typed
+    + TypePath
+    + GetTypeRegistration
+{
+}
 
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Inventory {
     items: Vec<Option<Entity>>,
 }
 
-#[derive(Debug, Default, Clone, Component)]
+#[derive(Debug, Default, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Equipment<I: ItemType> {
     pub items: HashMap<(I, u8), Option<Entity>>,
 }
@@ -76,7 +93,8 @@ use bevy::prelude::*;
 use bevy_inventory::ItemType;
 
 /// deriving traits required by `ItemType`
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component, Reflect)]
+#[reflect(Component)]
 pub enum SomeItemType {
     #[default]
     RightHandGear,
@@ -94,9 +112,10 @@ impl ItemType for SomeItemType {}
 This crate contains the implementation of the InventoryDisplay and tooltips both in the world and the UI. To use it first you need to implement a custom ItemType as mentioned in the inventory section. Then implement `ItemTypeUiImage` for your custom item type:
 
 ```rust
+use bevy::prelude::*;
 use bevy_inventory_ui::ItemTypeUiImage;
 
-#[derive(Debug, Clone)]
+#[derive(Resource, Debug, Clone)]
 pub struct InventoryAssets {
     pub body_wear: Handle<Image>,
     pub right_hand_gear: Handle<Image>,
@@ -104,20 +123,20 @@ pub struct InventoryAssets {
 }
 
 impl ItemTypeUiImage<SomeItemType> for InventoryAssets {
-    fn get_image(&self, item_type: SomeItemType) -> UiImage {
+    fn get_image(&self, item_type: SomeItemType) -> Handle<Image> {
         match item_type {
             SomeItemType::RightHandGear => self.right_hand_gear.clone(),
             SomeItemType::LeftHandGear => self.left_hand_gear.clone(),
             SomeItemType::BodyWear => self.body_wear.clone(),
         }
-        .into()
     }
 }
 ```
 
-You will also need to manually add `InventoryUiAssets` resource:
+You will also need to insert the `InventoryUiAssets` and `InventoryDisplayOptions` resources:
 
 ```rust
+cmd.insert_resource(InventoryDisplayOptions { tile_size: 32.0 });
 cmd.insert_resource(InventoryUiAssets {
     slot: asset_server.load("sprites/gui/inventory/slot.png"),
     hover_cursor_image: asset_server.load("sprites/gui/tooltip/cursor.png"),
@@ -125,26 +144,36 @@ cmd.insert_resource(InventoryUiAssets {
 });
 ```
 
-Then you can add `InventoryUiPlugin`
+Then you can add `InventoryUiPlugin`:
 
 ```rust
 //...
-.add_plugin(InventoryUiPlugin::<_, SomeItemType, InventoryAssets> {
-    state_running: AppState::InGame,
-    phantom_1: PhantomData {},
-    phantom_2: PhantomData {},
-})
+.add_plugins(InventoryUiPlugin::<_, SomeItemType, InventoryAssets>::new(
+    AppState::InGame,
+))
 //...
 ```
 
-If you know how to eliminate `PhantomData` give it a shout. Here `state_running` is a State where most of the UI systems are running.
-After all that is in place, your actors then must have inventory and equipment components in place: `EquipmentDisplay<SomeItemType>` to be able to display UI and `Equipment<SomeItemType>` with `Inventory` as underlying containers. To open or close the inventory display you must send `InventoryDisplayToggleEvent` event. The result should be similar to what can be seen in the [inventory management](#inventory-management) section.
+Here `AppState::InGame` is the state where the UI systems run (ordered inside `InventoryUiSet`).
+After all that is in place, your actors must have `EquipmentDisplay<SomeItemType>` for UI slot layout alongside `Equipment<SomeItemType>` and `Inventory` as the underlying containers. To open or close the inventory display, write an `InventoryDisplayToggleEvent` message (`MessageWriter<InventoryDisplayToggleEvent>`). Dragging the inventory window persists its position on the actor via `InventoryDisplayPosition`. The result should be similar to what can be seen in the [inventory management](#inventory-management) section.
 
-Not really related to the inventory but still in the same crate there is a tooltip implementation. To enable the tooltip you just need to fill in `UiTextInfo` for both world entities and UI nodes. It uses a fixed z hack. Tooltips are placed at `10.` z.
+Not really related to the inventory but still in the same crate there is a tooltip implementation. To enable tooltips, insert `UiTextInfo` on world entities (with sprites) or UI nodes. Hovering is driven by Bevy's built-in `SpritePickingPlugin` and pointer observers (`PointerOver` / `PointerOut`), tooltips are linked to their world targets via Bevy Relationships (`WorldHoverTipOf` / `ActiveWorldHoverTip` with `linked_spawn` for automatic cleanup), and layering uses `GlobalZIndex`.
 
 #### UI afterthoughts
 
-All of the UI was implemented using the Bevy UI library. It is not the most pleasant way to work with UI and the resulting code has a lot of boilerplate. Also looked at bevy_egui, for some reason it did not fit well with this project. Again if you know better alternatives (inventory UI or UI library) please give it a shout.
+All of the UI was implemented using the Bevy UI library. Newer Bevy UI features (declarative `children![...]`, `Node.border_radius`, pointer observers, and `Pickable::IGNORE`) made it much cleaner than in earlier Bevy versions (see the keybindings overlay in `bevy_roguelike_plugin`), though inventory UI still has a fair bit of layout boilerplate. Also looked at bevy_egui, for some reason it did not fit well with this project (we now only use `bevy-inspector-egui` behind `--features debug`). Again if you know better alternatives (inventory UI or UI library) please give it a shout.
+
+### bevy roguelike turns
+
+This crate implements the energy / action-point turn loop independently of combat or rendering. Actors carry `ActionPoints` and `TurnState` (`Collect` -> `Act` -> `End`), and systems are grouped into `TurnsSet` (`Gather`, `Spend`, `Complete`):
+
+```rust
+//...
+.add_plugins(RoguelikeTurnsPlugin::new(AppState::InGame))
+//...
+```
+
+To drive turns from your own game systems, check for actors in `TurnState::Act` and emit `SpendAPEvent` (or `IdleEvent` to skip a turn). `RoguelikeTurnsPlugin` deducts AP, emits `ActionCompletedEvent`, and transitions actors back to `TurnState::Collect` once everyone has finished their turn.
 
 ### bevy roguelike combat
 
@@ -152,12 +181,12 @@ As the name suggests this crate takes care of the brutal interaction between act
 
 ```rust
 #![allow(dead_code)]
-use bevy::{prelude::*, reflect::FromReflect};
+use bevy::prelude::*;
 use bevy_roguelike_combat::*;
 use std::fmt::Display;
 use strum_macros::EnumIter;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Component, Reflect, FromReflect, EnumIter)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, Component, Reflect, EnumIter)]
 #[reflect(Component)]
 pub enum SimpleAttribute {
     #[default]
@@ -178,7 +207,7 @@ impl Display for SimpleAttribute {
 }
 impl AttributeType for SimpleAttribute {}
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Component, Reflect, FromReflect)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Component, Reflect)]
 #[reflect(Component)]
 pub enum SimpleDamage {
     #[default]
@@ -193,24 +222,22 @@ impl Display for SimpleDamage {
 impl DamageKind for SimpleDamage {}
 ```
 
-Dependency on [strum_macros](https://crates.io/crates/strum_macros) is needed so we can enumerate enums. Everything else is Bevy and standard Rust specific. Having those two implemented you can then hook up `RoguelikeCombatPlugin`.
+Dependency on [strum_macros](https://crates.io/crates/strum_macros) is needed so we can enumerate enums. Everything else is Bevy and standard Rust specific. Having those two implemented you can then hook up `RoguelikeCombatPlugin` (alongside `RoguelikeTurnsPlugin`):
 
 ```rust
 //...
-.add_plugin(
-    RoguelikeCombatPlugin::<_, SimpleDamage, SimpleAttribute> {
-        state_running: self.state_running.clone(),
-        phantom_1: PhantomData {},
-        phantom_2: PhantomData {},
-    },
-)
+.add_plugins((
+    RoguelikeTurnsPlugin::new(self.state_running.clone()),
+    RoguelikeCombatPlugin::<_, SimpleDamage, SimpleAttribute>::new(
+        self.state_running.clone(),
+    ),
+))
 //...
 ```
 
-When the plugin is loaded you also need to give your actors all the required components. Just use the `Combat` bundle.
+When the plugin is loaded you also need to give your actors all the required combat components. Use the `combat_components` helper (and note that `StatsComputed` also declares `#[require(...)]` defaults for all combat components):
 
 ```rust
-
 let attributes = Attributes::<SimpleAttribute>::with_all(10);
 
 let ap_increment_formula = LinearFormula {
@@ -271,7 +298,7 @@ let resistance = Resistance {
     }],
 };
 
-let combat = Combat::new(
+let combat = combat_components(
     &attributes,
     ap_increment_formula,
     hp_full_formula,
@@ -281,15 +308,14 @@ let combat = Combat::new(
     evasion,
     resistance,
 );
-
 ```
 
-Wow, that is a lot of characters to type in 😃. For brevity purposes, most of the formulas are just placeholders always returning `1.`. In your project, you are probably better off using something like [bevy_asset_ron](https://github.com/IyesGames/bevy_asset_ron) and defining your actor capabilities in your asset files. Check out [actor_template.rs](bevy_roguelike_plugin/src/resources/actor_template.rs) and [actor bundle](bevy_roguelike_plugin/src/components/actor/mod.rs) for example.
-This crate is decoupled from other crates like inventory. That means that you will have to manually take care of some stuff.
+Wow, that is a lot of characters to type in 😃. For brevity purposes, most of the formulas are just placeholders always returning `1.`. In your project, you are probably better off using something like [bevy_common_assets](https://github.com/NiklasEi/bevy_common_assets) (`RonAssetPlugin`) and defining your actor capabilities in your asset files. Check out [actor_template.rs](bevy_roguelike_plugin/src/resources/actor_template.rs) and [Actor::from_template](bevy_roguelike_plugin/src/components/actor/mod.rs) for example.
+This crate is decoupled from other crates like inventory. That means that you will have to manually take care of some stuff:
 
+- Insert the `RogueRng` resource for combat rolls and register `RoguelikeTurnsPlugin` (which processes `SpendAPEvent`, `IdleEvent`, and `ActionCompletedEvent`).
 - Fill `StatsComputed` in your code for the combat system to work (example system [stats_recompute](bevy_roguelike_plugin/src/systems/actor_stats.rs)).
-- Handle `ActionCompletedEvent` events (example system [action_completed](bevy_roguelike_plugin/src/systems/turns.rs)).
-- Handle `DeathEvent` events (example system [death_read](bevy_roguelike_plugin/src/systems/action.rs)).
+- Handle `DeathEvent` messages (example system [death_read](bevy_roguelike_plugin/src/systems/action.rs)), and optionally consume `AttackOutcomeEvent<K>` / `OverkillEvent` for combat logs or VFX.
 
 For formulas, I could probably create a parser with [Nom](https://github.com/Geal/nom) or just use expressions from something like [rhai](https://crates.io/crates/rhai). But maybe later™. For now, it satisfies the needs of the main game plugin. Any suggestions are welcome.
 
@@ -306,7 +332,9 @@ They say you can not [load the asset folder on the web](https://github.com/bevye
 {
     let asset_files: Vec<&str> = vec_walk_dir::vec_walk_dir!("assets");
     for file in asset_files.into_iter() {
-        asset_server.load_untyped(file);
+        loading
+            .0
+            .push(asset_server.load_builder().load_untyped(file).untyped());
     }
 }
 ```
@@ -318,7 +346,7 @@ They say you can not [load the asset folder on the web](https://github.com/bevye
 
 ### bevy roguelike plugin
 
-This crate is a spaghetti soup of code that uses the rest of the crates and defines things like [item templates](bevy_roguelike_plugin/src/resources/item_template.rs), [actor templates](bevy_roguelike_plugin/src/resources/actor_template.rs), [field of view](bevy_roguelike_plugin/src/systems/fov.rs), [turns](bevy_roguelike_plugin/src/systems/turns.rs).
+This crate wires all the other crates together into the playable game and defines things like [item templates](bevy_roguelike_plugin/src/resources/item_template.rs), [actor templates](bevy_roguelike_plugin/src/resources/actor_template.rs), [field of view](bevy_roguelike_plugin/src/systems/fov.rs), and the [keybindings overlay](bevy_roguelike_plugin/src/systems/keybindings_ui.rs).
 
 The biggest influence on this project was from [Hands-on Rust](https://pragprog.com/titles/hwrust/hands-on-rust/) book and [Bevy Minesweeper](https://dev.to/qongzi/bevy-minesweeper-introduction-4l7f) tutorial series. Go ahead and check them out! Have fun exploring 🦊.
 
