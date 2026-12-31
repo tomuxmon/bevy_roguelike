@@ -27,7 +27,7 @@ You can also run and debug it inside VS Code with breakpoints and all the goodne
 - `,` to pick up an item
 - `I` to open / close inventory display
 - `D` to drop an item (last item from inventory or else equipment)
-- `H` to toggle the keybindings overlay (or click the top-left `[H] Controls` pill)
+- `H` to toggle the keybindings panel (or click its first row; drag the panel to move it)
 
 ### Inventory management
 

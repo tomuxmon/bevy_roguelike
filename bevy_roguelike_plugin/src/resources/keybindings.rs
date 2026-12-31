@@ -53,7 +53,13 @@ impl KeyBindings {
         }
     }
 
-    pub fn display_rows(&self) -> Vec<(String, &'static str)> {
+    /// First (always-visible) row showing the panel toggle keybinding.
+    pub fn toggle_row(&self) -> (String, &'static str) {
+        (key_label(self.toggle_help), "Toggle help")
+    }
+
+    /// Collapsible detail rows shown below the toggle row when expanded.
+    pub fn detail_rows(&self) -> Vec<(String, &'static str)> {
         vec![
             (self.move_label(), "Move / Attack"),
             (key_label(self.wait), "Skip turn"),
@@ -63,7 +69,6 @@ impl KeyBindings {
             (key_label(self.toggle_inventory), "Inventory"),
             ("Click".to_string(), "Equip / Unequip"),
             ("Hover".to_string(), "Inspect"),
-            (key_label(self.toggle_help), "Toggle help"),
         ]
     }
 }
