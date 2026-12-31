@@ -5,11 +5,12 @@ use crate::{
     systems::{
         equipment_update, inventory_update, on_click_item_equip, on_click_item_unequip,
         on_inventory_display_remove, on_ui_hover_out, on_ui_hover_over, on_world_hover_out,
-        on_world_hover_over, on_world_hover_target_remove, toggle_inventory_open,
+        on_world_hover_over, on_world_hover_target_remove, sync_ui_panel_style,
+        toggle_inventory_open,
     },
     ActiveWorldHoverTip, EquipmentDisplay, InventoryDisplayOptions, InventoryDisplayOwner,
-    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage, UiRenderInfo,
-    UiTextInfo, WorldHoverTipOf,
+    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage, UiPanelStyle,
+    UiRenderInfo, UiStyledPanel, UiTextInfo, WorldHoverTipOf,
 };
 use bevy::prelude::*;
 use bevy::sprite::{SpritePickingMode, SpritePickingSettings};
@@ -36,23 +37,25 @@ impl<S, I: ItemType, T: ItemTypeUiImage<I>> InventoryUiPlugin<S, I, T> {
 
 impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin<S, I, T> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SpritePickingSettings {
-            picking_mode: SpritePickingMode::BoundingBox,
-            ..default()
-        })
-        .configure_sets(
-            Update,
-            InventoryUiSet.run_if(in_state(self.state_running.clone())),
-        )
-        .add_systems(
-            Update,
-            (
-                toggle_inventory_open::<I>,
-                (equipment_update::<I, T>, inventory_update::<I>),
+        app.init_resource::<UiPanelStyle>()
+            .insert_resource(SpritePickingSettings {
+                picking_mode: SpritePickingMode::BoundingBox,
+                ..default()
+            })
+            .configure_sets(
+                Update,
+                InventoryUiSet.run_if(in_state(self.state_running.clone())),
             )
-                .chain()
-                .in_set(InventoryUiSet),
-        )
+            .add_systems(
+                Update,
+                (
+                    toggle_inventory_open::<I>,
+                    (equipment_update::<I, T>, inventory_update::<I>),
+                    sync_ui_panel_style.run_if(resource_changed::<UiPanelStyle>),
+                )
+                    .chain()
+                    .in_set(InventoryUiSet),
+            )
         .add_observer(on_ui_drag)
         .add_observer(on_inventory_display_remove)
         .add_observer(on_click_item_equip::<I>)
@@ -70,6 +73,8 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
         .register_type::<InventoryDisplayOptions>()
         .register_type::<InventoryDisplayOwner>()
         .register_type::<InventoryDisplayPosition>()
+        .register_type::<UiPanelStyle>()
+        .register_type::<UiStyledPanel>()
         .register_type::<UiRenderInfo>()
         .register_type::<UiTextInfo>()
         .register_type::<DragableUI>()
@@ -566,5 +571,43 @@ mod tests {
             hit,
         });
         app.update();
+    }
+
+    #[test]
+    fn inventory_uses_shared_ui_panel_style_and_updates_when_style_changes() {
+        let (mut app, actor, _item) = setup_app();
+
+        // Open inventory -> inherits default UiPanelStyle (1px border, 3px radius)
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        let default_style = UiPanelStyle::default();
+        let (node, border_color) = app
+            .world_mut()
+            .query_filtered::<(&Node, &BorderColor), With<InventoryDisplayOwner>>()
+            .single(app.world())
+            .expect("inventory display should spawn with shared style");
+        assert_eq!(node.border, default_style.border_rect());
+        assert_eq!(node.border_radius, default_style.border_radius());
+        assert_eq!(*border_color, default_style.border_color());
+
+        // Mutate shared UiPanelStyle -> live panel updates automatically
+        let updated = UiPanelStyle {
+            border_width: 2.0,
+            border_color: Color::srgba(0.8, 0.9, 0.85, 0.6),
+            border_radius: 5.0,
+        };
+        *app.world_mut().resource_mut::<UiPanelStyle>() = updated.clone();
+        app.update();
+
+        let (node, border_color) = app
+            .world_mut()
+            .query_filtered::<(&Node, &BorderColor), With<InventoryDisplayOwner>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(node.border, updated.border_rect());
+        assert_eq!(node.border_radius, updated.border_radius());
+        assert_eq!(*border_color, updated.border_color());
     }
 }

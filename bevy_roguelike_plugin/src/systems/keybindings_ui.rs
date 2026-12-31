@@ -1,10 +1,9 @@
 use crate::resources::{KeyBindings, KeybindingsOverlayState};
 use bevy::ecs::spawn::SpawnIter;
 use bevy::prelude::*;
-use bevy_inventory_ui::InventoryUiAssets;
+use bevy_inventory_ui::{InventoryUiAssets, UiPanelStyle, UiStyledPanel};
 
 const OVERLAY_BG: Color = Color::srgba(0.015, 0.04, 0.025, 0.72);
-const OVERLAY_BORDER: Color = Color::srgba(0.55, 0.75, 0.6, 0.32);
 const KEYCAP_BG: Color = Color::srgba(1.0, 1.0, 1.0, 0.12);
 const KEYCAP_BORDER: Color = Color::srgba(1.0, 1.0, 1.0, 0.25);
 const KEYCAP_TEXT_COLOR: Color = Color::srgb(0.98, 0.99, 0.94);
@@ -151,10 +150,12 @@ pub fn spawn_keybindings_ui<S: States>(
     bindings: Res<KeyBindings>,
     overlay_state: Res<KeybindingsOverlayState>,
     ui_assets: Option<Res<InventoryUiAssets>>,
+    ui_style: Option<Res<UiPanelStyle>>,
 ) {
     let font = ui_assets
         .map(|assets| assets.font.clone())
         .unwrap_or_default();
+    let ui_style = ui_style.map(|s| s.clone()).unwrap_or_default();
     let (toggle_key, toggle_desc) = bindings.toggle_row();
     let detail_rows = bindings.detail_rows();
     let rows_display = if overlay_state.expanded {
@@ -167,6 +168,7 @@ pub fn spawn_keybindings_ui<S: States>(
         Name::new("KeybindingsPanel"),
         KeybindingsPanel,
         KeybindingsDragState::default(),
+        UiStyledPanel,
         DespawnOnExit(state.get().clone()),
         GlobalZIndex(50),
         Node {
@@ -176,13 +178,13 @@ pub fn spawn_keybindings_ui<S: States>(
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(5.0),
             padding: UiRect::all(Val::Px(8.0)),
-            border: UiRect::all(Val::Px(1.0)),
-            border_radius: BorderRadius::all(Val::Px(3.0)),
+            border: ui_style.border_rect(),
+            border_radius: ui_style.border_radius(),
             min_width: Val::Px(190.0),
             ..default()
         },
         BackgroundColor(OVERLAY_BG),
-        BorderColor::all(OVERLAY_BORDER),
+        ui_style.border_color(),
     ))
     .observe(on_panel_press)
     .observe(on_panel_drag)

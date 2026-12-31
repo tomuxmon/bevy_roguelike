@@ -2,8 +2,8 @@ use crate::{
     assets::InventoryUiAssets, draggable_ui::DragableUI, ActiveWorldHoverTip, Equipable,
     EquipmentDisplay, EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode,
     InventoryDisplayOptions, InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
-    InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiRenderInfo, UiTextInfo,
-    Unequipable, WorldHoverTipOf,
+    InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiPanelStyle, UiRenderInfo,
+    UiStyledPanel, UiTextInfo, Unequipable, WorldHoverTipOf,
 };
 use bevy::{ecs::system::EntityCommands, prelude::*, window::PrimaryWindow};
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
@@ -21,11 +21,26 @@ pub(crate) fn on_inventory_display_remove(
     }
 }
 
+pub(crate) fn sync_ui_panel_style(
+    ui_style: Res<UiPanelStyle>,
+    mut panels: Query<(&mut Node, &mut BorderColor), With<UiStyledPanel>>,
+) {
+    let border = ui_style.border_rect();
+    let radius = ui_style.border_radius();
+    let color = ui_style.border_color();
+    for (mut node, mut border_color) in panels.iter_mut() {
+        node.border = border;
+        node.border_radius = radius;
+        *border_color = color;
+    }
+}
+
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
     mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
     slot_asset: Res<InventoryUiAssets>,
     inventory_options: Res<InventoryDisplayOptions>,
+    ui_style: Res<UiPanelStyle>,
     actors: Query<(
         &EquipmentDisplay<I>,
         &Inventory,
@@ -54,16 +69,22 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
             Name::new("inventory display"),
             InventoryDisplayOwner { actor: e.actor },
             DragableUI,
+            UiStyledPanel,
             Node {
                 flex_wrap: FlexWrap::WrapReverse,
                 flex_direction: FlexDirection::Column,
-                width: Val::Px(256.0),
+                width: Val::Auto,
                 height: Val::Auto,
+                padding: UiRect::all(Val::Px(4.0)),
+                border: ui_style.border_rect(),
+                border_radius: ui_style.border_radius(),
                 position_type: PositionType::Absolute,
                 top: Val::Px(position.top),
                 right: Val::Px(position.right),
                 ..default()
             },
+            BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
+            ui_style.border_color(),
         ))
         .with_children(|parent| {
             // NOTE: equipment with slots
@@ -76,8 +97,6 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                         height: Val::Px(128.0),
                         ..default()
                     },
-                    // TODO: should be an image instead of a color
-                    BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
                 ))
                 .with_children(|cb| {
                     for (&index, position) in equipment_display.iter() {
@@ -307,12 +326,14 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn on_ui_hover_over(
     over: On<PointerOver>,
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
     inventory_display_options: Option<Res<InventoryDisplayOptions>>,
     inventory_ui_assets: Option<Res<InventoryUiAssets>>,
+    ui_style: Option<Res<UiPanelStyle>>,
     mut hover_tips: Query<(&UiGlobalTransform, &mut UiHoverTip)>,
     items: Query<&UiTextInfo>,
 ) {
@@ -321,6 +342,7 @@ pub(crate) fn on_ui_hover_over(
     else {
         return;
     };
+    let ui_style = ui_style.map(|s| s.clone()).unwrap_or_default();
     let entity = over.entity;
     let Ok((transform, mut hover_tip)) = hover_tips.get_mut(entity) else {
         return;
@@ -352,6 +374,7 @@ pub(crate) fn on_ui_hover_over(
                 cb.spawn_empty(),
                 info,
                 &inventory_ui_assets.font,
+                &ui_style,
                 inventory_display_options.tile_size,
                 x_first_half,
                 y_first_half,
@@ -452,6 +475,7 @@ pub(crate) fn on_world_hover_over(
     windows: Query<&Window, With<PrimaryWindow>>,
     inventory_display_options: Option<Res<InventoryDisplayOptions>>,
     inventory_ui_assets: Option<Res<InventoryUiAssets>>,
+    ui_style: Option<Res<UiPanelStyle>>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     targets: Query<
         (&GlobalTransform, &UiTextInfo),
@@ -463,6 +487,7 @@ pub(crate) fn on_world_hover_over(
     else {
         return;
     };
+    let ui_style = ui_style.map(|s| s.clone()).unwrap_or_default();
     let Ok((transform, info)) = targets.get(over.entity) else {
         return;
     };
@@ -503,6 +528,7 @@ pub(crate) fn on_world_hover_over(
             cb.spawn_empty(),
             info,
             &inventory_ui_assets.font,
+            &ui_style,
             tile_size,
             x_first_half,
             y_first_half,
@@ -534,17 +560,22 @@ fn insert_tooltip(
     mut ec: EntityCommands,
     info: &UiTextInfo,
     font: &Handle<Font>,
+    ui_style: &UiPanelStyle,
     tile_size: f32,
     x_first_half: bool,
     y_first_half: bool,
 ) {
     ec.insert((
         GlobalZIndex(100),
+        UiStyledPanel,
         Node {
             flex_wrap: FlexWrap::Wrap,
             flex_direction: FlexDirection::Row,
             min_width: Val::Px(128.0),
             max_width: Val::Px(256.0),
+            padding: UiRect::all(Val::Px(4.0)),
+            border: ui_style.border_rect(),
+            border_radius: ui_style.border_radius(),
             position_type: PositionType::Absolute,
             top: if y_first_half {
                 Val::Px(tile_size)
@@ -569,6 +600,7 @@ fn insert_tooltip(
             ..default()
         },
         BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
+        ui_style.border_color(),
         Pickable::IGNORE,
     ))
     .with_children(|cb| {

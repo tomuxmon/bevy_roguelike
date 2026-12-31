@@ -21,6 +21,44 @@ pub struct InventoryDisplayOptions {
     pub tile_size: f32,
 }
 
+/// Shared visual styling for UI panels (border and corner radius) used across all game UI.
+#[derive(Resource, Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
+#[reflect(Resource)]
+pub struct UiPanelStyle {
+    pub border_width: f32,
+    pub border_color: Color,
+    pub border_radius: f32,
+}
+
+impl Default for UiPanelStyle {
+    fn default() -> Self {
+        Self {
+            border_width: 1.0,
+            border_color: Color::srgba(0.55, 0.75, 0.6, 0.32),
+            border_radius: 3.0,
+        }
+    }
+}
+
+impl UiPanelStyle {
+    pub fn border_rect(&self) -> UiRect {
+        UiRect::all(Val::Px(self.border_width))
+    }
+
+    pub fn border_color(&self) -> BorderColor {
+        BorderColor::all(self.border_color)
+    }
+
+    pub fn border_radius(&self) -> BorderRadius {
+        BorderRadius::all(Val::Px(self.border_radius))
+    }
+}
+
+/// Marker placed on UI panels styled by [`UiPanelStyle`] so runtime style updates propagate to them.
+#[derive(Default, Debug, Clone, Copy, Component, Reflect)]
+#[reflect(Component)]
+pub struct UiStyledPanel;
+
 /// equipment display locations in 128 height x 256 width canvas
 #[derive(Debug, Clone, Component, Reflect, Serialize, Deserialize)]
 #[reflect(Component)]
