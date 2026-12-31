@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
-#[derive(Default, Debug, Clone, Component)]
+#[derive(Default, Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct DragableUI;
 
 pub(crate) fn on_ui_drag(

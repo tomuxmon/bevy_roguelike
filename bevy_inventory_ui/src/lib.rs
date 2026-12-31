@@ -14,14 +14,16 @@ mod plugin;
 mod systems;
 
 /// Inventory display options. Must be used as a resource
-#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, Reflect, Serialize, Deserialize)]
+#[reflect(Resource)]
 pub struct InventoryDisplayOptions {
     /// size of item
     pub tile_size: f32,
 }
 
 /// equipment display locations in 128 height x 256 width canvas
-#[derive(Debug, Clone, Component, Serialize, Deserialize)]
+#[derive(Debug, Clone, Component, Reflect, Serialize, Deserialize)]
+#[reflect(Component)]
 pub struct EquipmentDisplay<I: ItemType> {
     pub items: HashMap<(I, u8), Vec2>,
 }
@@ -44,7 +46,8 @@ impl<I: ItemType> Default for EquipmentDisplay<I> {
 }
 
 /// specifies the owner of the inventory and equipment UI
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct InventoryDisplayOwner {
     pub actor: Entity,
 }
@@ -93,7 +96,8 @@ pub struct EquipmentDisplaySlot<I: ItemType> {
 }
 
 /// specifies how to render stuff if it is placed in the inventory display or equipment display
-#[derive(Default, Debug, Clone, Component)]
+#[derive(Default, Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct UiRenderInfo {
     pub image: Handle<Image>,
 }
@@ -119,14 +123,27 @@ impl UiHoverTip {
     }
 }
 
-#[derive(Debug, Default, Clone, Component)]
-pub(crate) struct WorldHoverTip {
-    pub(crate) hovered: bool,
-    /// ui entity that is actually displaying tip
-    tip_entity: Option<Entity>,
+/// Relationship placed on a spawned world tooltip UI root pointing back to its world target.
+#[derive(Debug, Clone, Copy, Component, Reflect)]
+#[reflect(Component)]
+#[relationship(relationship_target = ActiveWorldHoverTip)]
+pub(crate) struct WorldHoverTipOf(pub Entity);
+
+/// Relationship target automatically maintained on a hovered world entity.
+/// `linked_spawn` ensures despawning the world entity automatically despawns its tooltip.
+#[derive(Debug, Component, Reflect)]
+#[reflect(Component)]
+#[relationship_target(relationship = WorldHoverTipOf, linked_spawn)]
+pub(crate) struct ActiveWorldHoverTip(Entity);
+
+impl ActiveWorldHoverTip {
+    pub(crate) fn tip(&self) -> Entity {
+        self.0
+    }
 }
 
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct UiTextInfo {
     pub name: String,
     pub titles_descriptions: Vec<(String, String)>,

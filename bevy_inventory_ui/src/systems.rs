@@ -1,16 +1,11 @@
 use crate::{
-    assets::InventoryUiAssets, draggable_ui::DragableUI, Equipable, EquipmentDisplay,
-    EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode, InventoryDisplayOptions,
-    InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
+    assets::InventoryUiAssets, draggable_ui::DragableUI, ActiveWorldHoverTip, Equipable,
+    EquipmentDisplay, EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode,
+    InventoryDisplayOptions, InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
     InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiRenderInfo, UiTextInfo,
-    Unequipable, WorldHoverTip,
+    Unequipable, WorldHoverTipOf,
 };
-use bevy::{
-    ecs::system::EntityCommands,
-    picking::hover::HoverMap,
-    prelude::*,
-    window::PrimaryWindow,
-};
+use bevy::{ecs::system::EntityCommands, prelude::*, window::PrimaryWindow};
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemType};
 
 pub(crate) fn on_inventory_display_remove(
@@ -139,8 +134,8 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
 pub(crate) fn inventory_update<I: ItemType>(
     mut cmd: Commands,
     inventory_options: Res<InventoryDisplayOptions>,
-    inventory_display_nodes: Query<(&InventoryDisplayNode, &Children)>,
-    inventories: Query<&Inventory>,
+    inventory_display_nodes: Query<(Ref<InventoryDisplayNode>, &Children)>,
+    inventories: Query<Ref<Inventory>>,
     items: Query<&UiRenderInfo, With<I>>,
     mut inventory_slots: Query<&mut InventoryDisplaySlot>,
 ) {
@@ -149,6 +144,9 @@ pub(crate) fn inventory_update<I: ItemType>(
             bevy::log::error!("InventoryDisplayNode without associated Inventory");
             continue;
         };
+        if !display_node.is_added() && !inventory.is_changed() {
+            continue;
+        }
         for slot_entity in display_node_children.iter() {
             let Ok(mut slot) = inventory_slots.get_mut(slot_entity) else {
                 bevy::log::error!(
@@ -205,8 +203,8 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
     mut cmd: Commands,
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_assets: Res<T>,
-    equipment_display_nodes: Query<(&EquipmentDisplayNode, &Children)>,
-    equipments: Query<&Equipment<I>>,
+    equipment_display_nodes: Query<(Ref<EquipmentDisplayNode>, &Children)>,
+    equipments: Query<Ref<Equipment<I>>>,
     items: Query<&UiRenderInfo, With<I>>,
     mut equipment_slots: Query<&mut EquipmentDisplaySlot<I>>,
 ) {
@@ -215,6 +213,9 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
             bevy::log::error!("EquipmentDisplayNode without associated Equipment");
             continue;
         };
+        if !display_node.is_added() && !equipment.is_changed() {
+            continue;
+        }
         for slot_entity in display_node_children.iter() {
             let Ok(mut slot) = equipment_slots.get_mut(slot_entity) else {
                 bevy::log::error!(
@@ -306,14 +307,14 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
     }
 }
 
-pub(crate) fn on_ui_hover_over<I: ItemType>(
+pub(crate) fn on_ui_hover_over(
     over: On<PointerOver>,
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_ui_assets: Res<InventoryUiAssets>,
     mut hover_tips: Query<(&UiGlobalTransform, &mut UiHoverTip)>,
-    items: Query<&UiTextInfo, With<I>>,
+    items: Query<&UiTextInfo>,
 ) {
     let entity = over.entity;
     let Ok((transform, mut hover_tip)) = hover_tips.get_mut(entity) else {
@@ -439,123 +440,83 @@ pub(crate) fn on_click_item_unequip<I: ItemType>(
     }
 }
 
-#[allow(clippy::type_complexity)]
-pub(crate) fn append_world_hovertip(
-    mut cmd: Commands,
-    no_ui_things: Query<Entity, (Without<Node>, Without<WorldHoverTip>, With<UiTextInfo>)>,
-) {
-    for entity in no_ui_things.iter() {
-        cmd.entity(entity).insert(WorldHoverTip::default());
-    }
-}
-
-pub(crate) fn on_world_hovertip_remove(
-    remove: On<Remove<WorldHoverTip>>,
-    mut cmd: Commands,
-    hover_tips: Query<&WorldHoverTip>,
-) {
-    if let Ok(hover_tip) = hover_tips.get(remove.entity)
-        && let Some(tip_entity) = hover_tip.tip_entity
-    {
-        cmd.entity(tip_entity).try_despawn();
-    }
-}
-
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(crate) fn world_hovertip_interaction(
+pub(crate) fn on_world_hover_over(
+    over: On<PointerOver>,
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
-    hover_map: Option<Res<HoverMap>>,
-    ui_nodes: Query<(), With<Node>>,
     inventory_display_options: Res<InventoryDisplayOptions>,
     inventory_ui_assets: Res<InventoryUiAssets>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
-    mut no_ui_things: Query<
-        (Option<&GlobalTransform>, Option<&UiTextInfo>, &mut WorldHoverTip),
-        Without<Node>,
+    targets: Query<
+        (&GlobalTransform, &UiTextInfo),
+        (Without<Node>, Without<ActiveWorldHoverTip>),
     >,
 ) {
+    let Ok((transform, info)) = targets.get(over.entity) else {
+        return;
+    };
     let Ok((cam2d, cam2d_transform)) = cameras_2d.single() else {
         return;
     };
     let Ok(window) = windows.single() else {
         return;
     };
-
-    let hovering_ui = hover_map.is_some_and(|map| {
-        map.values()
-            .any(|hits| hits.keys().any(|&entity| ui_nodes.contains(entity)))
-    });
-
-    let cursor_world_pos = if hovering_ui {
-        None
-    } else {
-        window
-            .cursor_position()
-            .and_then(|pos| cam2d.viewport_to_world_2d(cam2d_transform, pos).ok())
+    let Ok(viewport_pos) = cam2d.world_to_viewport(cam2d_transform, transform.translation()) else {
+        return;
     };
 
     let tile_size = inventory_display_options.tile_size;
     let extents = tile_size / 2.0;
+    let ui_left = viewport_pos.x - extents;
+    let ui_top = viewport_pos.y - extents;
+    let x_first_half = viewport_pos.x < window.width() / 2.0;
+    let y_first_half = viewport_pos.y < window.height() / 2.0;
 
     // TODO: show a paged tooltip when more than one item at the same hover position
-    for (transform, info, mut hover_tip) in no_ui_things.iter_mut() {
-        let hovered_target = transform.zip(info).filter(|(transform, _)| {
-            let thing_pos = transform.translation().truncate();
-            cursor_world_pos.is_some_and(|cursor_pos| {
-                let min = thing_pos - extents;
-                let max = thing_pos + extents;
-                (min.x..max.x).contains(&cursor_pos.x) && (min.y..max.y).contains(&cursor_pos.y)
-            })
-        });
+    cmd.spawn((
+        WorldHoverTipOf(over.entity),
+        Node {
+            width: Val::Px(tile_size),
+            height: Val::Px(tile_size),
+            position_type: PositionType::Absolute,
+            left: Val::Px(ui_left),
+            top: Val::Px(ui_top),
+            ..default()
+        },
+        ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
+        GlobalZIndex(99),
+        Pickable::IGNORE,
+    ))
+    .with_children(|cb| {
+        insert_tooltip(
+            cb.spawn_empty(),
+            info,
+            &inventory_ui_assets.font,
+            tile_size,
+            x_first_half,
+            y_first_half,
+        );
+    });
+}
 
-        if let Some((transform, info)) = hovered_target {
-            if !hover_tip.hovered {
-                let Ok(viewport_pos) =
-                    cam2d.world_to_viewport(cam2d_transform, transform.translation())
-                else {
-                    continue;
-                };
-                let ui_left = viewport_pos.x - extents;
-                let ui_top = viewport_pos.y - extents;
-                let x_first_half = viewport_pos.x < window.width() / 2.0;
-                let y_first_half = viewport_pos.y < window.height() / 2.0;
+pub(crate) fn on_world_hover_out(
+    out: On<PointerOut>,
+    mut cmd: Commands,
+    active_tips: Query<&ActiveWorldHoverTip>,
+) {
+    if let Ok(active) = active_tips.get(out.entity) {
+        cmd.entity(active.tip()).try_despawn();
+    }
+}
 
-                let id = cmd
-                    .spawn((
-                        Node {
-                            width: Val::Px(tile_size),
-                            height: Val::Px(tile_size),
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(ui_left),
-                            top: Val::Px(ui_top),
-                            ..default()
-                        },
-                        ImageNode::new(inventory_ui_assets.hover_cursor_image.clone()),
-                        GlobalZIndex(99),
-                        Pickable::IGNORE,
-                    ))
-                    .with_children(|cb| {
-                        insert_tooltip(
-                            cb.spawn_empty(),
-                            info,
-                            &inventory_ui_assets.font,
-                            tile_size,
-                            x_first_half,
-                            y_first_half,
-                        );
-                    })
-                    .id();
-
-                hover_tip.tip_entity = Some(id);
-                hover_tip.hovered = true;
-            }
-        } else if hover_tip.hovered {
-            if let Some(entity) = hover_tip.tip_entity.take() {
-                cmd.entity(entity).try_despawn();
-            }
-            hover_tip.hovered = false;
-        }
+pub(crate) fn on_world_hover_target_remove<C: Component>(
+    remove: On<Remove<C>>,
+    mut cmd: Commands,
+    active_tips: Query<&ActiveWorldHoverTip>,
+) {
+    if let Ok(active) = active_tips.get(remove.entity) {
+        cmd.entity(active.tip()).try_despawn();
     }
 }
 
