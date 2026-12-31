@@ -5,14 +5,14 @@
         <title>Bevy Roguelike</title>
         
 <script type="module">
-import init, * as bindings from '/bevy_roguelike/rogue-tiny-cc63efa3782e36ee.js';
+import init, * as bindings from '/bevy_roguelike/rogue-tiny-ad60dca480049b84.js';
 
 window.wasmBindings = bindings;
 
 let wasm;
 try {
 
-    wasm = await init({ module_or_path: '/bevy_roguelike/rogue-tiny-c199dcbfbf8a67aa_bg.wasm' });
+    wasm = await init({ module_or_path: '/bevy_roguelike/rogue-tiny-4e21eec08acd56f2_bg.wasm' });
 } catch (error) {
     dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
     throw error;
@@ -41,7 +41,7 @@ body {
 canvas {
     background-color: white;
 }</style>
-    <link rel="modulepreload" href="/bevy_roguelike/rogue-tiny-cc63efa3782e36ee.js" crossorigin="anonymous" integrity="sha384-+f0MORd8de9xvsV0WikwVL1rYR9R+8Q8WZ0jZ5rlLFmghbJ/7RWIoSlNgDXq+nd1"><link rel="preload" href="/bevy_roguelike/rogue-tiny-c199dcbfbf8a67aa_bg.wasm" crossorigin="anonymous" integrity="sha384-77+jKtDoectf8zD7PjsOeRFJQdHYulpiVklDZElJw14P/2RXR5lvWczpu0E9YmYj" as="fetch" type="application/wasm"></head>
+    <link rel="modulepreload" href="/bevy_roguelike/rogue-tiny-ad60dca480049b84.js" crossorigin="anonymous" integrity="sha384-5+QjP6UqBYw+zxlZ0euGIdptKl70izZMHfy4OxkIVxsLe/ezGc2xYHzPzqTEH2si"><link rel="preload" href="/bevy_roguelike/rogue-tiny-4e21eec08acd56f2_bg.wasm" crossorigin="anonymous" integrity="sha384-aD5uMLuOdpqSzbWgkKgjZ563Ww5PsqfYc41XpDq0Va5zKrU2XKW4sIYvHpCyUFiT" as="fetch" type="application/wasm"></head>
     <body>
         <script>// Insert hack to make sound autoplay on Chrome as soon as the user interacts with the tab:
 // https://developers.google.com/web/updates/2018/11/web-audio-autoplay#moving-forward
