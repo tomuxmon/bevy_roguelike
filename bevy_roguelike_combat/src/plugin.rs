@@ -54,14 +54,13 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
         .register_type::<Attributes<A>>()
         .register_type::<A>()
         .register_type::<ActionPointsFormula<A>>()
-        .register_type::<ActionPointsDirty>()
         .register_type::<HitPoints<A>>()
-        .register_type::<HitPointsDirty>()
         .register_type::<Multiplier<A>>()
         .register_type::<LinearFormula<A>>()
         .register_type::<Rate<A>>()
         .register_type::<ActionCost<A>>()
         .register_type::<Damage<K, A>>()
+        .register_type::<DamageList<K, A>>()
         .register_type::<Protect<K, A>>()
         .register_type::<Resist<K>>()
         .register_type::<Protection<K, A>>()
@@ -69,7 +68,6 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
         .register_type::<Evasion<A>>()
         .register_type::<Block<K, A>>()
         .register_type::<StatsComputed<K, A>>()
-        .register_type::<StatsComputedDirty>()
         .register_type::<K>()
         .add_message::<AttackEvent>()
         .add_message::<AttackOutcomeEvent<K>>()
@@ -638,6 +636,64 @@ mod tests {
                 defender,
                 amount: 25
             }]
+        );
+    }
+
+    #[test]
+    fn stats_computed_change_updates_hp_and_ap_without_dirty_markers() {
+        let mut app = setup_combat_app();
+        let ap_formula = LinearFormula::new(
+            1000,
+            [Multiplier {
+                multiplier: 100,
+                attribute: TestAttr::Dex,
+            }],
+        );
+        let hp_formula = LinearFormula::new(
+            1000,
+            [Multiplier {
+                multiplier: 100,
+                attribute: TestAttr::Str,
+            }],
+        );
+        let attrs = Attributes::<TestAttr>::with_all(10);
+
+        let ap_formula = ActionPointsFormula::new(ap_formula);
+        let ap = ActionPoints::new(ap_formula.compute_increment(&attrs));
+
+        let actor = app
+            .world_mut()
+            .spawn((
+                StatsComputed::<TestDamage, TestAttr> {
+                    attributes: attrs.clone(),
+                    ..default()
+                },
+                ap,
+                ap_formula,
+                HitPoints::new(hp_formula, LinearFormula::one(), &attrs),
+            ))
+            .id();
+        app.update();
+
+        // HP_FULL_MIN (20) + 10 * (10*100/1000) = 30
+        assert_eq!(app.world().get::<HitPoints<TestAttr>>(actor).unwrap().full(), 30);
+        // AP_INCREMENT_MIN (64) + 10 * (10*100/1000) = 74
+        assert_eq!(
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
+            74
+        );
+
+        // Mutating StatsComputed triggers Changed<StatsComputed> with no dirty marker needed
+        app.world_mut()
+            .get_mut::<StatsComputed<TestDamage, TestAttr>>(actor)
+            .unwrap()
+            .attributes = Attributes::with_all(20);
+        app.update();
+
+        assert_eq!(app.world().get::<HitPoints<TestAttr>>(actor).unwrap().full(), 40);
+        assert_eq!(
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
+            84
         );
     }
 }

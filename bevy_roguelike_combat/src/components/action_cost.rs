@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 /// applies to action being performed
-#[derive(Debug, Default, Clone, PartialEq, Eq, Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub struct ActionCost<A: AttributeType> {
     /// cost in action points, [`bevy_roguelike_turns::AP_TURN_READY_DEFAULT`] being one single turn
     pub cost: i16,

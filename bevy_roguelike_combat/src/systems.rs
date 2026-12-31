@@ -10,30 +10,26 @@ use rand::prelude::*;
 
 #[allow(clippy::type_complexity)]
 pub fn attributes_update_action_points<K: DamageKind, A: AttributeType>(
-    mut cmd: Commands,
     mut actors: Query<
         (
-            Entity,
             &StatsComputed<K, A>,
             &ActionPointsFormula<A>,
             &mut ActionPoints,
         ),
-        With<ActionPointsDirty>,
+        Changed<StatsComputed<K, A>>,
     >,
 ) {
-    for (id, stats, formula, mut ap) in actors.iter_mut() {
+    for (stats, formula, mut ap) in actors.iter_mut() {
         ap.set_increment(formula.compute_increment(&stats.attributes));
-        cmd.entity(id).remove::<ActionPointsDirty>();
     }
 }
+
 #[allow(clippy::type_complexity)]
 pub fn attributes_update_hit_points<K: DamageKind, A: AttributeType>(
-    mut cmd: Commands,
-    mut actors: Query<(Entity, &StatsComputed<K, A>, &mut HitPoints<A>), With<HitPointsDirty>>,
+    mut actors: Query<(&StatsComputed<K, A>, &mut HitPoints<A>), Changed<StatsComputed<K, A>>>,
 ) {
-    for (id, stats, mut hp) in actors.iter_mut() {
+    for (stats, mut hp) in actors.iter_mut() {
         hp.update(&stats.attributes);
-        cmd.entity(id).remove::<HitPointsDirty>();
     }
 }
 

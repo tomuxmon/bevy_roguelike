@@ -1,13 +1,20 @@
 use super::*;
 use bevy::prelude::*;
+use bevy_roguelike_turns::ActionPoints;
 use std::fmt::Debug;
-
-#[derive(Default, Component, Reflect)]
-#[reflect(Component)]
-pub struct StatsComputedDirty;
 
 #[derive(Component, Debug, Default, Clone, Reflect)]
 #[reflect(Component)]
+#[require(
+    ActionPoints,
+    ActionPointsFormula<A>,
+    HitPoints<A>,
+    Attributes<A>,
+    DamageList<K, A>,
+    Protection<K, A>,
+    Evasion<A>,
+    Resistance<K>,
+)]
 pub struct StatsComputed<K: DamageKind, A: AttributeType> {
     pub attributes: Attributes<A>,
     pub protection: Protection<K, A>,

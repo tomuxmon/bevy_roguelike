@@ -55,10 +55,20 @@ fn main() {
         .add_systems(Startup, set_options);
 
     #[cfg(feature = "debug")]
-    app.add_plugins((
-        bevy_inspector_egui::bevy_egui::EguiPlugin::default(),
-        bevy_inspector_egui::quick::WorldInspectorPlugin::new(),
-    ));
+    {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
+        app.add_plugins((
+            bevy_inspector_egui::bevy_egui::EguiPlugin::default(),
+            bevy_inspector_egui::quick::WorldInspectorPlugin::new(),
+        ))
+        .edit_schedule(Update, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Warn,
+                ..default()
+            });
+        });
+    }
 
     app.run();
 }

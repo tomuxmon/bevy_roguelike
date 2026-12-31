@@ -2,10 +2,6 @@ use super::{AttributeType, Attributes, LinearFormula};
 use bevy::prelude::*;
 use bevy_roguelike_turns::AP_INCREMENT_MIN;
 
-#[derive(Default, Component, Reflect)]
-#[reflect(Component)]
-pub struct ActionPointsDirty;
-
 /// Formula used to derive an entity's [`bevy_roguelike_turns::ActionPoints`] increment from its [`Attributes`].
 #[derive(Default, Debug, Clone, Eq, PartialEq, Hash, Component, Reflect)]
 #[reflect(Component)]

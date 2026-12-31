@@ -88,6 +88,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
             RonAssetPlugin::<CombatSettings>::new(&["combat.ron"]),
         ))
         .init_resource::<AssetsLoading>()
+        .init_resource::<FovSettings>()
         .add_systems(Startup, (Self::rogue_setup, setup_camera))
         .add_systems(
             Update,
@@ -116,18 +117,11 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .add_systems(
             Update,
             (
-                apply_position_to_transform,
-                camera_set_focus_player,
-                field_of_view_recompute,
-                stats_recompute::<RogueItemType>,
-                attributes_update_field_of_view,
-                field_of_view_set_visibility,
-                actors_fill_text_info,
-                item_fill_text_info::<RogueItemType>,
-                camera_focus_smooth,
-                camera_tween_step,
-                equip_owned_add::<RogueItemType>,
-                equip_owned_remove::<RogueItemType>,
+                (
+                    sync_equipped_by::<RogueItemType>,
+                    stats_recompute::<RogueItemType>,
+                )
+                    .chain(),
                 toggle_inventory_open_event_send::<RogueItemType>,
             )
                 .in_set(RoguelikeSet::Prep),
@@ -152,14 +146,28 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .add_systems(
             Update,
             (
-                render_body,
-                render_equiped_item::<RogueItemType>,
-                unrender_unequiped_items,
-                render_hud_health_bar,
+                apply_position_to_transform,
+                field_of_view_recompute,
+                (
+                    field_of_view_set_visibility,
+                    update_health_bars,
+                    actors_fill_text_info,
+                    item_fill_text_info::<RogueItemType>,
+                ),
+                camera_set_focus_player,
+                camera_focus_smooth,
+                camera_tween_step,
             )
+                .chain()
                 .in_set(RoguelikeSet::Render),
         )
+        .add_observer(on_renderable_ready::<Vector2D>)
+        .add_observer(on_renderable_ready::<RenderInfo>)
+        .add_observer(on_equipped_by_add)
+        .add_observer(on_equipped_by_remove)
+        .add_observer(on_hit_points_add)
         .add_systems(OnExit(running), Self::cleanup_map)
+        .register_type::<Actor>()
         .register_type::<Vector2D>()
         .register_type::<RenderInfo>()
         .register_type::<RenderInfoEquiped>()
@@ -169,8 +177,15 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<MovingRandom>()
         .register_type::<MovingFovRandom>()
         .register_type::<FieldOfView>()
-        .register_type::<FieldOfViewDirty>()
+        .register_type::<FovSettings>()
         .register_type::<Quality>()
+        .register_type::<HasHealthBar>()
+        .register_type::<HealthBar>()
+        .register_type::<EquippedBy>()
+        .register_type::<EquippedItems>()
+        .register_type::<EquippedVisualOf>()
+        .register_type::<EquippedVisual>()
+        .register_type::<CameraMoveTween>()
         .register_type::<HashSet<IVec2>>()
         .register_type::<Range<i32>>()
         .add_message::<MoveEvent>()
@@ -367,11 +382,14 @@ impl<T: StateNext> RoguelikePlugin<T> {
                     rogue_map.spawn((
                         Name::new(format!("Tile {}", pt)),
                         Vector2D::from(pt),
-                        RenderInfo {
-                            texture,
-                            cosmetic_textures: vec![],
-                            z: 0.,
+                        Sprite {
+                            color: Color::WHITE,
+                            custom_size: Some(Vec2::splat(options.tile_size)),
+                            image: texture,
+                            ..default()
                         },
+                        Transform::from_translation(options.to_world_position(pt).extend(0.0)),
+                        Visibility::Hidden,
                         match tile {
                             Tile::Wall => MapTile { is_passable: false },
                             Tile::Floor => MapTile { is_passable: true },
@@ -414,7 +432,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
         {
             let team_player = 1;
             cmd.spawn((
-                Actor::new(
+                Actor::from_template(
                     &asset_server,
                     player_template,
                     combat_settings,
@@ -443,7 +461,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
                             actor_templates[rng.random_range(0..actor_templates.len())];
                         let team_monster = 1 + rng.random_range(2..4);
                         enms.spawn((
-                            Actor::new(
+                            Actor::from_template(
                                 &asset_server,
                                 monster_template,
                                 combat_settings,
@@ -457,6 +475,9 @@ impl<T: StateNext> RoguelikePlugin<T> {
             })
             .id();
 
+        cmd.insert_resource(FovSettings {
+            radius_formula: combat_settings.fov_radius_formula.clone(),
+        });
         cmd.insert_resource(RogueMap(map));
         cmd.insert_resource(info);
         cmd.insert_resource(RogueRng(rng));
@@ -568,7 +589,6 @@ mod tests {
                     radius: 10,
                     tiles_visible: visible,
                     tiles_revealed: HashSet::default(),
-                    is_dirty: false,
                 },
                 Inventory::with_capacity(4),
                 MovingFovRandom,
@@ -649,6 +669,179 @@ mod tests {
         assert!(
             app.world().get_entity(item).is_ok(),
             "picked-up item should survive map items container cleanup"
+        );
+    }
+
+    #[test]
+    fn field_of_view_radius_uses_formula_on_new_and_update() {
+        let formula = LinearFormula::new(
+            1000,
+            [
+                Multiplier {
+                    multiplier: 34,
+                    attribute: RogueAttributeType::Perception,
+                },
+                Multiplier {
+                    multiplier: 10,
+                    attribute: RogueAttributeType::Inteligence,
+                },
+            ],
+        );
+
+        let base_attrs = Attributes::<RogueAttributeType>::with_all(10);
+        let mut fov = FieldOfView::new(&formula, &base_attrs);
+        // MIN_RADIUS (2) + floor(10 * (10*34/1000 + 10*10/1000)) = 2 + 4 = 6
+        assert_eq!(fov.radius, 6);
+
+        let boosted = Attributes::<RogueAttributeType>::with_all(20);
+        fov.update(&formula, &boosted);
+        // MIN_RADIUS (2) + floor(10 * (20*34/1000 + 20*10/1000)) = 2 + 8 = 10
+        assert_eq!(fov.radius, 10);
+    }
+
+    #[test]
+    fn equipped_relationship_spawns_and_despawns_visual_via_observers() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(MapOptions::default())
+            .add_systems(Update, sync_equipped_by::<RogueItemType>)
+            .add_observer(on_equipped_by_add)
+            .add_observer(on_equipped_by_remove);
+
+        let item = app
+            .world_mut()
+            .spawn((
+                RogueItemType::MainHand,
+                RenderInfoEquiped {
+                    texture: Handle::default(),
+                    z: 4.0,
+                },
+            ))
+            .id();
+
+        let mut eq = Equipment::<RogueItemType>::default();
+        eq.items.insert((RogueItemType::MainHand, 0), Some(item));
+        let actor = app
+            .world_mut()
+            .spawn((Vector2D::from(IVec2::new(2, 2)), eq))
+            .id();
+
+        app.update();
+
+        // EquippedBy & EquippedItems relationship populated, visual sprite spawned via observer
+        assert_eq!(app.world().get::<EquippedBy>(item), Some(&EquippedBy(actor)));
+        let visual_entity = app
+            .world()
+            .get::<EquippedVisual>(item)
+            .expect("equipped visual should spawn on Add<EquippedBy>")
+            .entity();
+        assert!(app.world().get_entity(visual_entity).is_ok());
+
+        // Unequipping removes EquippedBy and despawns the visual sprite
+        app.world_mut()
+            .get_mut::<Equipment<RogueItemType>>(actor)
+            .unwrap()
+            .take(item);
+        app.update();
+
+        assert!(app.world().get::<EquippedBy>(item).is_none());
+        assert!(app.world().get::<EquippedVisual>(item).is_none());
+        assert!(app.world().get_entity(visual_entity).is_err());
+    }
+
+    #[test]
+    fn renderable_observer_spawns_on_add_and_re_renders_after_pickup_and_drop() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(MapOptions::default())
+            .add_observer(on_renderable_ready::<Vector2D>)
+            .add_observer(on_renderable_ready::<RenderInfo>);
+
+        // Spawn with Vector2D first, then RenderInfo (matching create_map item spawn order)
+        let item = app.world_mut().spawn(Vector2D::from(IVec2::new(4, 4))).id();
+        app.world_mut().entity_mut(item).insert(RenderInfo {
+            texture: Handle::default(),
+            cosmetic_textures: vec![],
+            z: 1.0,
+        });
+        app.update();
+
+        assert!(app.world().get::<Visibility>(item).is_some());
+        assert_eq!(app.world().get::<Children>(item).map(|c| c.len()), Some(1));
+
+        // Simulate pickup: strip render components & children
+        app.world_mut()
+            .entity_mut(item)
+            .despawn_related::<Children>()
+            .remove::<(Vector2D, Transform, GlobalTransform, Visibility)>();
+        app.update();
+        assert!(app.world().get::<Visibility>(item).is_none());
+
+        // Simulate drop: re-insert Vector2D -> observer re-renders sprite
+        app.world_mut()
+            .entity_mut(item)
+            .insert(Vector2D::from(IVec2::new(5, 5)));
+        app.update();
+        assert!(app.world().get::<Visibility>(item).is_some());
+        assert_eq!(app.world().get::<Children>(item).map(|c| c.len()), Some(1));
+    }
+
+    #[test]
+    fn fov_recomputes_on_move_and_updates_single_entity_tile_visibility() {
+        let mut app = App::new();
+        let map = EmptyGenerator {}.generate(&mut StdRng::seed_from_u64(1), IVec2::new(10, 10));
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(RogueMap(map))
+            .insert_resource(FovSettings::default())
+            .add_systems(
+                Update,
+                (field_of_view_recompute, field_of_view_set_visibility).chain(),
+            );
+
+        let tile = app
+            .world_mut()
+            .spawn((
+                Vector2D::from(IVec2::new(3, 3)),
+                Sprite::default(),
+                Visibility::Hidden,
+                MapTile { is_passable: true },
+            ))
+            .id();
+
+        let player = app
+            .world_mut()
+            .spawn((
+                MovingPlayer,
+                Vector2D::from(IVec2::new(3, 3)),
+                FieldOfView {
+                    radius: 3,
+                    ..default()
+                },
+            ))
+            .id();
+
+        app.update();
+
+        assert_eq!(
+            *app.world().get::<Visibility>(tile).unwrap(),
+            Visibility::Visible
+        );
+        assert_eq!(
+            app.world().get::<Sprite>(tile).unwrap().color,
+            Color::WHITE
+        );
+
+        // Move player far away: tile stays revealed (Visible) but dimmed
+        *app.world_mut().get_mut::<Vector2D>(player).unwrap() = Vector2D::from(IVec2::new(8, 8));
+        app.update();
+
+        assert_eq!(
+            *app.world().get::<Visibility>(tile).unwrap(),
+            Visibility::Visible
+        );
+        assert_ne!(
+            app.world().get::<Sprite>(tile).unwrap().color,
+            Color::WHITE
         );
     }
 }

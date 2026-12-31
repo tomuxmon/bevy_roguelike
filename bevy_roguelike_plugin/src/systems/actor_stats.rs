@@ -8,31 +8,40 @@ use bevy_roguelike_turns::ActionPoints;
 #[allow(clippy::type_complexity)]
 pub fn actors_fill_text_info(
     mut cmd: Commands,
-    players: Query<&FieldOfView, With<MovingPlayer>>,
+    players: Query<Ref<FieldOfView>, With<MovingPlayer>>,
     actors: Query<(
         Entity,
         &Name,
         &Team,
-        &ActionPoints,
-        &HitPoints<RogueAttributeType>,
-        &StatsComputed<RogueDamageKind, RogueAttributeType>,
-        &Vector2D,
+        Ref<ActionPoints>,
+        Ref<HitPoints<RogueAttributeType>>,
+        Ref<StatsComputed<RogueDamageKind, RogueAttributeType>>,
+        Ref<Vector2D>,
         Option<&UiTextInfo>,
     )>,
 ) {
     for player_fov in players.iter() {
+        let fov_changed = player_fov.is_changed();
         for (actor_entity, name, team, ap, hp, stats, pt, info) in actors.iter() {
-            if player_fov.tiles_visible.iter().any(|t| *t == **pt) {
-                let mut titles_descriptions = vec![];
-                titles_descriptions.push(("Team".to_string(), format!("{}", team.id())));
-                titles_descriptions.push(("Speed".to_string(), format!("{}", ap.increment())));
-                titles_descriptions.push(("Hit points".to_string(), hp.full().to_string()));
-                titles_descriptions
-                    .push(("Attributes".to_string(), format!("{}", stats.attributes)));
-                cmd.entity(actor_entity).insert(UiTextInfo {
-                    name: name.as_str().to_string(),
-                    titles_descriptions,
-                });
+            let actor_changed =
+                ap.is_changed() || hp.is_changed() || stats.is_changed() || pt.is_changed();
+            if !fov_changed && !actor_changed {
+                continue;
+            }
+
+            if player_fov.tiles_visible.contains(&**pt) {
+                if actor_changed || info.is_none() {
+                    let titles_descriptions = vec![
+                        ("Team".to_string(), format!("{}", team.id())),
+                        ("Speed".to_string(), format!("{}", ap.increment())),
+                        ("Hit points".to_string(), hp.full().to_string()),
+                        ("Attributes".to_string(), format!("{}", stats.attributes)),
+                    ];
+                    cmd.entity(actor_entity).insert(UiTextInfo {
+                        name: name.as_str().to_string(),
+                        titles_descriptions,
+                    });
+                }
             } else if info.is_some() {
                 cmd.entity(actor_entity).remove::<UiTextInfo>();
             }
@@ -41,29 +50,9 @@ pub fn actors_fill_text_info(
 }
 
 #[allow(clippy::type_complexity)]
-pub fn attributes_update_field_of_view(
-    mut cmd: Commands,
-    mut actors: Query<
-        (
-            Entity,
-            &StatsComputed<RogueDamageKind, RogueAttributeType>,
-            &mut FieldOfView,
-        ),
-        With<FieldOfViewDirty>,
-    >,
-) {
-    for (id, stats, mut fov) in actors.iter_mut() {
-        fov.update(&stats.attributes);
-        cmd.entity(id).remove::<FieldOfViewDirty>();
-    }
-}
-
-#[allow(clippy::type_complexity)]
 pub fn stats_recompute<I: ItemType>(
-    mut cmd: Commands,
     mut actors: Query<
         (
-            Entity,
             &mut StatsComputed<RogueDamageKind, RogueAttributeType>,
             &Attributes<RogueAttributeType>,
             &Protection<RogueDamageKind, RogueAttributeType>,
@@ -72,7 +61,15 @@ pub fn stats_recompute<I: ItemType>(
             &DamageList<RogueDamageKind, RogueAttributeType>,
             &Equipment<I>,
         ),
-        With<StatsComputedDirty>,
+        Or<(
+            Added<StatsComputed<RogueDamageKind, RogueAttributeType>>,
+            Changed<Attributes<RogueAttributeType>>,
+            Changed<Protection<RogueDamageKind, RogueAttributeType>>,
+            Changed<Resistance<RogueDamageKind>>,
+            Changed<Evasion<RogueAttributeType>>,
+            Changed<DamageList<RogueDamageKind, RogueAttributeType>>,
+            Changed<Equipment<I>>,
+        )>,
     >,
     items_atr: Query<&Attributes<RogueAttributeType>, (With<I>, Without<Vector2D>)>,
     items_prt: Query<
@@ -84,7 +81,6 @@ pub fn stats_recompute<I: ItemType>(
     items_dmg: Query<&Damage<RogueDamageKind, RogueAttributeType>, (With<I>, Without<Vector2D>)>,
 ) {
     for (
-        id,
         mut stats,
         innate_attributes,
         innate_protection,
@@ -123,11 +119,5 @@ pub fn stats_recompute<I: ItemType>(
             damage.extend(unarmed_damage.list.clone());
         }
         stats.damage = damage;
-
-        cmd.entity(id).remove::<StatsComputedDirty>().insert((
-            ActionPointsDirty {},
-            HitPointsDirty {},
-            FieldOfViewDirty {},
-        ));
     }
 }

@@ -1,7 +1,6 @@
 use crate::components::Team;
 use bevy::prelude::*;
 
-// TODO: turn into Act component with is_dirty or is_used
 #[derive(Debug, Copy, Clone, Message)]
 pub struct ActEvent {
     pub id: Entity,
