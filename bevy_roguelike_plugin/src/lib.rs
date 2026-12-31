@@ -26,6 +26,7 @@ use systems::camera::*;
 use systems::fov::*;
 use systems::input::*;
 use systems::inventory::*;
+use systems::keybindings_ui::*;
 use systems::map::*;
 use systems::render::*;
 
@@ -89,12 +90,15 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         ))
         .init_resource::<AssetsLoading>()
         .init_resource::<FovSettings>()
+        .init_resource::<KeyBindings>()
+        .init_resource::<KeybindingsOverlayState>()
         .add_systems(Startup, (Self::rogue_setup, setup_camera))
         .add_systems(
             Update,
             Self::check_assets_ready.run_if(in_state(self.state_asset_load.clone())),
         )
         .add_systems(OnEnter(self.state_construct.clone()), Self::create_map)
+        .add_systems(OnEnter(running.clone()), spawn_keybindings_ui::<T>)
         .configure_sets(
             Update,
             (
@@ -123,6 +127,15 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 )
                     .chain(),
                 toggle_inventory_open_event_send::<RogueItemType>,
+                (
+                    toggle_keybindings_ui,
+                    sync_keybindings_visibility.run_if(
+                        resource_changed::<KeybindingsOverlayState>
+                            .or_eager(resource_changed::<KeyBindings>),
+                    ),
+                    sync_keybindings_rows.run_if(resource_changed::<KeyBindings>),
+                )
+                    .chain(),
             )
                 .in_set(RoguelikeSet::Prep),
         )
@@ -178,6 +191,11 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<MovingFovRandom>()
         .register_type::<FieldOfView>()
         .register_type::<FovSettings>()
+        .register_type::<KeyBindings>()
+        .register_type::<KeybindingsOverlayState>()
+        .register_type::<KeybindingsOverlayRoot>()
+        .register_type::<KeybindingsPanel>()
+        .register_type::<KeybindingsToggleLabel>()
         .register_type::<Quality>()
         .register_type::<HasHealthBar>()
         .register_type::<HealthBar>()

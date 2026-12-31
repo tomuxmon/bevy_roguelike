@@ -4,5 +4,6 @@ pub mod camera;
 pub mod fov;
 pub mod input;
 pub mod inventory;
+pub mod keybindings_ui;
 pub mod map;
 pub mod render;

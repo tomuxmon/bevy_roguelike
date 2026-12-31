@@ -20,12 +20,15 @@ You can also run and debug it inside VS Code with breakpoints and all the goodne
 
 ### Controls
 
+![keybindings overlay](keybindings.png)
+
 - `up` / `down` / `left` / `right` keys for movement and attack
 - `space` skip turn
 - `Z` skip turns continuously and heal
 - `,` to pick up an item
 - `I` to open / close inventory display
 - `D` to drop an item (last item from inventory or else equipment)
+- `H` to toggle the keybindings overlay (or click the top-left `[H] Controls` pill)
 
 ### Inventory management
 
