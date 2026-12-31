@@ -1,5 +1,4 @@
 use crate::components::*;
-use crate::events::CameraFocusEvent;
 use crate::resources::*;
 use bevy::curve::{Curve, EaseFunction, EasingCurve};
 use bevy::prelude::*;
@@ -15,32 +14,23 @@ pub struct CameraMoveTween {
     pub duration: f32,
 }
 
-pub fn camera_set_focus_player(
-    players: Query<&Vector2D, With<MovingPlayer>>,
-    mut map_info: ResMut<MapInfo>,
-    mut cmr_wrt: MessageWriter<CameraFocusEvent>,
-) {
-    for pt in players.iter() {
-        if map_info.camera_focus != **pt {
-            map_info.camera_focus = **pt;
-            cmr_wrt.write(CameraFocusEvent::new(**pt));
-        }
-    }
-}
-
-pub fn camera_focus_smooth(
+/// Starts a smooth camera tween whenever the player's tile position (`Vector2D`) changes.
+pub fn camera_focus_player(
     mut cmd: Commands,
-    mut cmr_rdr: MessageReader<CameraFocusEvent>,
+    players: Query<&Vector2D, (With<MovingPlayer>, Changed<Vector2D>)>,
     cameras: Query<(Entity, &Transform), With<Camera2d>>,
     map_options: Res<MapOptions>,
 ) {
-    for cfe in cmr_rdr.read() {
-        for (camera_entity, camera_transform) in cameras.iter() {
+    let Some(pt) = players.iter().next() else {
+        return;
+    };
+    let target = map_options.to_world_position(**pt);
+    for (camera_entity, camera_transform) in cameras.iter() {
+        let end = target.extend(camera_transform.translation.z);
+        if camera_transform.translation != end {
             cmd.entity(camera_entity).insert(CameraMoveTween {
                 start: camera_transform.translation,
-                end: map_options
-                    .to_world_position(cfe.position)
-                    .extend(camera_transform.translation.z),
+                end,
                 elapsed: 0.0,
                 duration: CAMERA_TWEEN_DURATION_SECS,
             });

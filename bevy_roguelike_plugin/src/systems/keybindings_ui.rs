@@ -1,26 +1,20 @@
 use crate::resources::{KeyBindings, KeybindingsOverlayState};
 use bevy::ecs::spawn::SpawnIter;
 use bevy::prelude::*;
-use bevy_inventory_ui::{InventoryUiAssets, UiPanelStyle, UiStyledPanel};
+use bevy_inventory_ui::{
+    on_ui_drag, on_ui_press, DraggableUi, InventoryUiAssets, UiPanelStyle, UiStyledPanel,
+};
 
 const OVERLAY_BG: Color = Color::srgba(0.015, 0.04, 0.025, 0.72);
 const KEYCAP_BG: Color = Color::srgba(1.0, 1.0, 1.0, 0.12);
 const KEYCAP_BORDER: Color = Color::srgba(1.0, 1.0, 1.0, 0.25);
 const KEYCAP_TEXT_COLOR: Color = Color::srgb(0.98, 0.99, 0.94);
 const DESC_TEXT_COLOR: Color = Color::srgba(0.86, 0.92, 0.87, 0.92);
-const DRAG_CLICK_THRESHOLD_SQ: f32 = 9.0;
 
 /// Marker on the single draggable keybindings overlay panel.
 #[derive(Debug, Default, Component, Reflect)]
 #[reflect(Component)]
 pub struct KeybindingsPanel;
-
-/// Tracks whether the current pointer interaction dragged the panel so release clicks don't toggle it.
-#[derive(Debug, Default, Component, Reflect)]
-#[reflect(Component)]
-pub struct KeybindingsDragState {
-    pub dragged: bool,
-}
 
 /// Marker on the always-visible first row (panel toggle keybinding).
 #[derive(Debug, Default, Component, Reflect)]
@@ -88,54 +82,18 @@ fn binding_row(font: Handle<Font>, key: String, description: &'static str) -> im
     )
 }
 
-fn on_panel_press(
-    press: On<PointerPress>,
-    mut panels: Query<&mut KeybindingsDragState, With<KeybindingsPanel>>,
-) {
-    if press.button != PointerButton::Primary {
-        return;
-    }
-    if let Ok(mut drag_state) = panels.get_mut(press.entity) {
-        drag_state.dragged = false;
-    }
-}
-
-fn on_panel_drag(
-    drag: On<PointerDrag>,
-    mut panels: Query<(&mut Node, &mut KeybindingsDragState), With<KeybindingsPanel>>,
-) {
-    if drag.button != PointerButton::Primary {
-        return;
-    }
-    if let Ok((mut node, mut drag_state)) = panels.get_mut(drag.entity) {
-        let top = match node.top {
-            Val::Px(v) => v,
-            _ => 0.0,
-        };
-        let left = match node.left {
-            Val::Px(v) => v,
-            _ => 0.0,
-        };
-        node.top = Val::Px(top + drag.delta.y);
-        node.left = Val::Px(left + drag.delta.x);
-        if drag.distance.length_squared() > DRAG_CLICK_THRESHOLD_SQ {
-            drag_state.dragged = true;
-        }
-    }
-}
-
 fn on_toggle_row_click(
     click: On<PointerClick>,
     parents: Query<&ChildOf, With<KeybindingsToggleRow>>,
-    drag_states: Query<&KeybindingsDragState, With<KeybindingsPanel>>,
+    draggables: Query<&DraggableUi, With<KeybindingsPanel>>,
     mut overlay_state: ResMut<KeybindingsOverlayState>,
 ) {
     if click.button != PointerButton::Primary {
         return;
     }
     if let Ok(parent) = parents.get(click.entity)
-        && let Ok(drag_state) = drag_states.get(parent.parent())
-        && drag_state.dragged
+        && let Ok(draggable) = draggables.get(parent.parent())
+        && draggable.dragged
     {
         return;
     }
@@ -167,7 +125,7 @@ pub fn spawn_keybindings_ui<S: States>(
     cmd.spawn((
         Name::new("KeybindingsPanel"),
         KeybindingsPanel,
-        KeybindingsDragState::default(),
+        DraggableUi::default(),
         UiStyledPanel,
         DespawnOnExit(state.get().clone()),
         GlobalZIndex(50),
@@ -186,8 +144,8 @@ pub fn spawn_keybindings_ui<S: States>(
         BackgroundColor(OVERLAY_BG),
         ui_style.border_color(),
     ))
-    .observe(on_panel_press)
-    .observe(on_panel_drag)
+    .observe(on_ui_press)
+    .observe(on_ui_drag)
     .with_children(|panel| {
         panel
             .spawn((

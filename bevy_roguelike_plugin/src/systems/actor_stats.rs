@@ -5,47 +5,39 @@ use bevy_inventory_ui::UiTextInfo;
 use bevy_roguelike_combat::*;
 use bevy_roguelike_turns::ActionPoints;
 
+/// Keeps actor [`UiTextInfo`] in sync with live stats without coupling tooltip data to [`FieldOfView`].
+/// World hover visibility is enforced by `bevy_inventory_ui` via [`InheritedVisibility`].
 #[allow(clippy::type_complexity)]
 pub fn actors_fill_text_info(
     mut cmd: Commands,
-    players: Query<Ref<FieldOfView>, With<MovingPlayer>>,
-    actors: Query<(
-        Entity,
-        &Name,
-        &Team,
-        Ref<ActionPoints>,
-        Ref<HitPoints<RogueAttributeType>>,
-        Ref<StatsComputed<RogueDamageKind, RogueAttributeType>>,
-        Ref<Vector2D>,
-        Option<&UiTextInfo>,
-    )>,
+    actors: Query<
+        (
+            Entity,
+            &Name,
+            &Team,
+            &ActionPoints,
+            &HitPoints<RogueAttributeType>,
+            &StatsComputed<RogueDamageKind, RogueAttributeType>,
+        ),
+        Or<(
+            Without<UiTextInfo>,
+            Changed<ActionPoints>,
+            Changed<HitPoints<RogueAttributeType>>,
+            Changed<StatsComputed<RogueDamageKind, RogueAttributeType>>,
+        )>,
+    >,
 ) {
-    for player_fov in players.iter() {
-        let fov_changed = player_fov.is_changed();
-        for (actor_entity, name, team, ap, hp, stats, pt, info) in actors.iter() {
-            let actor_changed =
-                ap.is_changed() || hp.is_changed() || stats.is_changed() || pt.is_changed();
-            if !fov_changed && !actor_changed {
-                continue;
-            }
-
-            if player_fov.tiles_visible.contains(&**pt) {
-                if actor_changed || info.is_none() {
-                    let titles_descriptions = vec![
-                        ("Team".to_string(), format!("{}", team.id())),
-                        ("Speed".to_string(), format!("{}", ap.increment())),
-                        ("Hit points".to_string(), hp.full().to_string()),
-                        ("Attributes".to_string(), format!("{}", stats.attributes)),
-                    ];
-                    cmd.entity(actor_entity).insert(UiTextInfo {
-                        name: name.as_str().to_string(),
-                        titles_descriptions,
-                    });
-                }
-            } else if info.is_some() {
-                cmd.entity(actor_entity).remove::<UiTextInfo>();
-            }
-        }
+    for (actor_entity, name, team, ap, hp, stats) in actors.iter() {
+        let titles_descriptions = vec![
+            ("Team".to_string(), format!("{}", team.id())),
+            ("Speed".to_string(), format!("{}", ap.increment())),
+            ("Hit points".to_string(), hp.full().to_string()),
+            ("Attributes".to_string(), format!("{}", stats.attributes)),
+        ];
+        cmd.entity(actor_entity).insert(UiTextInfo {
+            name: name.as_str().to_string(),
+            titles_descriptions,
+        });
     }
 }
 
