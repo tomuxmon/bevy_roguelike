@@ -1,11 +1,13 @@
 use super::*;
 use bevy::prelude::*;
+use bevy_roguelike_turns::ActionPoints;
 use std::fmt::Debug;
 
 #[derive(Component, Debug, Default, Clone, Reflect)]
 #[reflect(Component)]
 #[require(
-    ActionPoints<A>,
+    ActionPoints,
+    ActionPointsFormula<A>,
     HitPoints<A>,
     Attributes<A>,
     DamageList<K, A>,

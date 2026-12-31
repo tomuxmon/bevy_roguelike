@@ -6,7 +6,7 @@ use std::fmt::Debug;
 /// applies to action being performed
 #[derive(Debug, Default, Clone, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub struct ActionCost<A: AttributeType> {
-    /// cost in action points, [`super::ActionPoints::TURN_READY_DEFAULT`] being one single turn
+    /// cost in action points, [`bevy_roguelike_turns::AP_TURN_READY_DEFAULT`] being one single turn
     pub cost: i16,
     /// formula to compute the multiplier.
     pub multiplier_inverted: LinearFormula<A>,

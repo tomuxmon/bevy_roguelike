@@ -3,14 +3,24 @@ use crate::events::*;
 use crate::rng::RogueRng;
 use bevy::log;
 use bevy::prelude::*;
+use bevy_roguelike_turns::{
+    AP_IDLE_COST_DEFAULT, ActionCompletedEvent, ActionPoints, IdleEvent, SpendAPEvent,
+};
 use rand::prelude::*;
 
 #[allow(clippy::type_complexity)]
 pub fn attributes_update_action_points<K: DamageKind, A: AttributeType>(
-    mut actors: Query<(&StatsComputed<K, A>, &mut ActionPoints<A>), Changed<StatsComputed<K, A>>>,
+    mut actors: Query<
+        (
+            &StatsComputed<K, A>,
+            &ActionPointsFormula<A>,
+            &mut ActionPoints,
+        ),
+        Changed<StatsComputed<K, A>>,
+    >,
 ) {
-    for (stats, mut ap) in actors.iter_mut() {
-        ap.update(&stats.attributes);
+    for (stats, formula, mut ap) in actors.iter_mut() {
+        ap.set_increment(formula.compute_increment(&stats.attributes));
     }
 }
 
@@ -23,27 +33,22 @@ pub fn attributes_update_hit_points<K: DamageKind, A: AttributeType>(
     }
 }
 
-pub fn spend_ap<A: AttributeType>(
-    mut actors: Query<&mut ActionPoints<A>>,
-    mut ap_reader: MessageReader<SpendAPEvent>,
-    mut action_completed_writer: MessageWriter<ActionCompletedEvent>,
+pub fn regen_on_action_completed<A: AttributeType>(
+    mut actors: Query<&mut HitPoints<A>>,
+    mut action_completed_reader: MessageReader<ActionCompletedEvent>,
 ) {
-    for e in ap_reader.read() {
-        if let Ok(mut ap) = actors.get_mut(e.id)
-            && ap.current_minus(e.amount) < ap.turn_ready_to_act()
-        {
-            action_completed_writer.write(ActionCompletedEvent { id: e.id });
+    for e in action_completed_reader.read() {
+        if let Ok(mut hp) = actors.get_mut(e.id) {
+            hp.regen();
         }
     }
 }
 
 pub fn idle_rest<A: AttributeType>(
-    mut actors: Query<(&mut HitPoints<A>, &ActionPoints<A>)>,
+    mut actors: Query<(&mut HitPoints<A>, &ActionPoints)>,
     mut idle_reader: MessageReader<IdleEvent>,
-    mut ap_spend_writer: MessageWriter<SpendAPEvent>,
 ) {
     for e in idle_reader.read() {
-        ap_spend_writer.write(SpendAPEvent::new(e.id, AP_IDLE_COST_DEFAULT));
         if let Ok((mut hp, ap)) = actors.get_mut(e.id) {
             let ratio = AP_IDLE_COST_DEFAULT as f32 / ap.turn_ready_to_act() as f32;
             hp.regen_ratio(ratio);
@@ -54,7 +59,7 @@ pub fn idle_rest<A: AttributeType>(
 #[allow(clippy::too_many_arguments)]
 pub fn attack<K: DamageKind, A: AttributeType>(
     attackers: Query<&StatsComputed<K, A>>,
-    defenders: Query<(&StatsComputed<K, A>, &ActionPoints<A>)>,
+    defenders: Query<(&StatsComputed<K, A>, &ActionPoints)>,
     mut attack_reader: MessageReader<AttackEvent>,
     mut ap_spend_writer: MessageWriter<SpendAPEvent>,
     mut damage_writer: MessageWriter<DamageHitPointsEvent>,

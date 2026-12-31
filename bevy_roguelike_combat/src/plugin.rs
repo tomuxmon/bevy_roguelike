@@ -42,21 +42,18 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
             )
                 .in_set(CombatSet::Prep),
         )
-        .add_systems(
-            Update,
-            (attack::<K, A>, spend_ap::<A>).in_set(CombatSet::Action),
-        )
+        .add_systems(Update, attack::<K, A>.in_set(CombatSet::Action))
         .add_systems(
             Update,
             (
                 damage_hit_points::<A>,
-                idle_rest::<A>.after(damage_hit_points::<A>),
+                (idle_rest::<A>, regen_on_action_completed::<A>).after(damage_hit_points::<A>),
             )
                 .in_set(CombatSet::PostAction),
         )
         .register_type::<Attributes<A>>()
         .register_type::<A>()
-        .register_type::<ActionPoints<A>>()
+        .register_type::<ActionPointsFormula<A>>()
         .register_type::<HitPoints<A>>()
         .register_type::<Multiplier<A>>()
         .register_type::<LinearFormula<A>>()
@@ -72,11 +69,8 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
         .register_type::<Block<K, A>>()
         .register_type::<StatsComputed<K, A>>()
         .register_type::<K>()
-        .add_message::<SpendAPEvent>()
-        .add_message::<ActionCompletedEvent>()
         .add_message::<AttackEvent>()
         .add_message::<AttackOutcomeEvent<K>>()
-        .add_message::<IdleEvent>()
         .add_message::<DeathEvent>()
         .add_message::<OverkillEvent>()
         .add_message::<DamageHitPointsEvent>();
@@ -89,6 +83,7 @@ mod tests {
     use crate::rng::RogueRng;
     use bevy::platform::collections::HashMap;
     use bevy::state::app::StatesPlugin;
+    use bevy_roguelike_turns::{ActionPoints, RoguelikeTurnsPlugin, TurnsSet};
     use rand::SeedableRng;
     use rand::rngs::StdRng;
     use serde::{Deserialize, Serialize};
@@ -142,9 +137,22 @@ mod tests {
         app.add_plugins((MinimalPlugins, StatesPlugin))
             .init_state::<TestState>()
             .insert_resource(RogueRng(StdRng::seed_from_u64(12345)))
-            .add_plugins(RoguelikeCombatPlugin::<TestState, TestDamage, TestAttr>::new(
-                TestState::Running,
-            ));
+            .add_plugins((
+                RoguelikeTurnsPlugin::new(TestState::Running),
+                RoguelikeCombatPlugin::<TestState, TestDamage, TestAttr>::new(TestState::Running),
+            ))
+            .configure_sets(
+                Update,
+                (
+                    TurnsSet::Gather,
+                    CombatSet::Prep,
+                    CombatSet::Action,
+                    TurnsSet::Spend,
+                    TurnsSet::Complete,
+                    CombatSet::PostAction,
+                )
+                    .chain(),
+            );
         app
     }
 
@@ -353,7 +361,7 @@ mod tests {
             .world_mut()
             .spawn((
                 make_stats(0),
-                ActionPoints::new(LinearFormula::one(), &attrs),
+                ActionPoints::default(),
                 HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
             ))
             .id();
@@ -435,7 +443,7 @@ mod tests {
             .id();
 
         let make_ready_ap = || {
-            let mut ap = ActionPoints::new(LinearFormula::one(), &attrs);
+            let mut ap = ActionPoints::default();
             ap.current_add();
             ap
         };
@@ -650,6 +658,9 @@ mod tests {
         );
         let attrs = Attributes::<TestAttr>::with_all(10);
 
+        let ap_formula = ActionPointsFormula::new(ap_formula);
+        let ap = ActionPoints::new(ap_formula.compute_increment(&attrs));
+
         let actor = app
             .world_mut()
             .spawn((
@@ -657,7 +668,8 @@ mod tests {
                     attributes: attrs.clone(),
                     ..default()
                 },
-                ActionPoints::new(ap_formula, &attrs),
+                ap,
+                ap_formula,
                 HitPoints::new(hp_formula, LinearFormula::one(), &attrs),
             ))
             .id();
@@ -667,10 +679,7 @@ mod tests {
         assert_eq!(app.world().get::<HitPoints<TestAttr>>(actor).unwrap().full(), 30);
         // AP_INCREMENT_MIN (64) + 10 * (10*100/1000) = 74
         assert_eq!(
-            app.world()
-                .get::<ActionPoints<TestAttr>>(actor)
-                .unwrap()
-                .increment(),
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
             74
         );
 
@@ -683,10 +692,7 @@ mod tests {
 
         assert_eq!(app.world().get::<HitPoints<TestAttr>>(actor).unwrap().full(), 40);
         assert_eq!(
-            app.world()
-                .get::<ActionPoints<TestAttr>>(actor)
-                .unwrap()
-                .increment(),
+            app.world().get::<ActionPoints>(actor).unwrap().increment(),
             84
         );
     }

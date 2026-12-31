@@ -1,5 +1,6 @@
 use super::*;
 use bevy::prelude::*;
+use bevy_roguelike_turns::ActionPoints;
 
 /// Constructs the combat component tuple for spawning an actor.
 ///
@@ -16,9 +17,12 @@ pub fn combat_components<K: DamageKind, A: AttributeType>(
     evasion: Evasion<A>,
     resistance: Resistance<K>,
 ) -> impl Bundle {
+    let ap_formula = ActionPointsFormula::new(ap_increment_formula);
+    let ap = ActionPoints::new(ap_formula.compute_increment(attributes));
     (
         attributes.clone(),
-        ActionPoints::new(ap_increment_formula, attributes),
+        ap,
+        ap_formula,
         HitPoints::new(hp_full_formula, hp_regen_increment_formula, attributes),
         damage,
         protection,

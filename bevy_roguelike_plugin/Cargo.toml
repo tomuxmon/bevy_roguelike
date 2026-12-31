@@ -9,6 +9,7 @@ debug = ["colored"]
 
 [dependencies]
 bevy_roguelike_combat = { path = "../bevy_roguelike_combat" }
+bevy_roguelike_turns = { path = "../bevy_roguelike_turns" }
 map_generator = { path = "../map_generator" }
 bevy_inventory = { path = "../bevy_inventory" }
 bevy_inventory_ui = { path = "../bevy_inventory_ui" }
