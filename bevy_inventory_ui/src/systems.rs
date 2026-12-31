@@ -311,11 +311,16 @@ pub(crate) fn on_ui_hover_over(
     over: On<PointerOver>,
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
-    inventory_display_options: Res<InventoryDisplayOptions>,
-    inventory_ui_assets: Res<InventoryUiAssets>,
+    inventory_display_options: Option<Res<InventoryDisplayOptions>>,
+    inventory_ui_assets: Option<Res<InventoryUiAssets>>,
     mut hover_tips: Query<(&UiGlobalTransform, &mut UiHoverTip)>,
     items: Query<&UiTextInfo>,
 ) {
+    let (Some(inventory_display_options), Some(inventory_ui_assets)) =
+        (inventory_display_options, inventory_ui_assets)
+    else {
+        return;
+    };
     let entity = over.entity;
     let Ok((transform, mut hover_tip)) = hover_tips.get_mut(entity) else {
         return;
@@ -445,14 +450,19 @@ pub(crate) fn on_world_hover_over(
     over: On<PointerOver>,
     mut cmd: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
-    inventory_display_options: Res<InventoryDisplayOptions>,
-    inventory_ui_assets: Res<InventoryUiAssets>,
+    inventory_display_options: Option<Res<InventoryDisplayOptions>>,
+    inventory_ui_assets: Option<Res<InventoryUiAssets>>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     targets: Query<
         (&GlobalTransform, &UiTextInfo),
         (Without<Node>, Without<ActiveWorldHoverTip>),
     >,
 ) {
+    let (Some(inventory_display_options), Some(inventory_ui_assets)) =
+        (inventory_display_options, inventory_ui_assets)
+    else {
+        return;
+    };
     let Ok((transform, info)) = targets.get(over.entity) else {
         return;
     };
