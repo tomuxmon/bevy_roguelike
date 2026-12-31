@@ -9,7 +9,10 @@ use serde::Serialize;
 mod from_template;
 mod quality;
 
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Component)]
+#[derive(
+    Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Component, Reflect,
+)]
+#[reflect(Component)]
 pub enum RogueItemType {
     #[default]
     MainHand,

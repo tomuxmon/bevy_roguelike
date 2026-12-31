@@ -1,5 +1,8 @@
-use bevy::platform::collections::HashMap;
-use bevy::prelude::*;
+use bevy::{
+    platform::collections::HashMap,
+    prelude::*,
+    reflect::{FromReflect, GetTypeRegistration, TypePath, Typed},
+};
 use std::{
     fmt::Debug,
     hash::Hash,
@@ -10,9 +13,24 @@ pub use events::*;
 
 mod events;
 
-pub trait ItemType: Component + Copy + Clone + Eq + Hash + Debug + Default {}
+pub trait ItemType:
+    Component
+    + Copy
+    + Clone
+    + Eq
+    + Hash
+    + Debug
+    + Default
+    + Reflect
+    + FromReflect
+    + Typed
+    + TypePath
+    + GetTypeRegistration
+{
+}
 
-#[derive(Debug, Default, Clone, Component)]
+#[derive(Debug, Default, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Equipment<I: ItemType> {
     pub items: HashMap<(I, u8), Option<Entity>>,
 }
@@ -94,7 +112,8 @@ impl<I: ItemType> IndexMut<(I, u8)> for Equipment<I> {
     }
 }
 
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Inventory {
     items: Vec<Option<Entity>>,
 }
@@ -160,7 +179,8 @@ impl Index<usize> for Inventory {
 mod tests {
     use super::*;
 
-    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component)]
+    #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, Hash, Component, Reflect)]
+    #[reflect(Component)]
     enum Slot {
         #[default]
         MainHand,
