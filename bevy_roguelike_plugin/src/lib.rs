@@ -129,10 +129,8 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 toggle_inventory_open_event_send::<RogueItemType>,
                 (
                     toggle_keybindings_ui,
-                    sync_keybindings_visibility.run_if(
-                        resource_changed::<KeybindingsOverlayState>
-                            .or_eager(resource_changed::<KeyBindings>),
-                    ),
+                    sync_keybindings_visibility
+                        .run_if(resource_changed::<KeybindingsOverlayState>),
                     sync_keybindings_rows.run_if(resource_changed::<KeyBindings>),
                 )
                     .chain(),
@@ -193,9 +191,11 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<FovSettings>()
         .register_type::<KeyBindings>()
         .register_type::<KeybindingsOverlayState>()
-        .register_type::<KeybindingsOverlayRoot>()
         .register_type::<KeybindingsPanel>()
-        .register_type::<KeybindingsToggleLabel>()
+        .register_type::<KeybindingsDragState>()
+        .register_type::<KeybindingsToggleRow>()
+        .register_type::<KeybindingsToggleKeyText>()
+        .register_type::<KeybindingsRows>()
         .register_type::<Quality>()
         .register_type::<HasHealthBar>()
         .register_type::<HealthBar>()
