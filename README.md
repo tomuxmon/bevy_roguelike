@@ -21,8 +21,6 @@ You can also run and debug it inside VS Code with breakpoints and all the goodne
 
 ### Controls
 
-![keybindings overlay](keybindings.png)
-
 - `up` / `down` / `left` / `right` keys for movement and attack
 - `space` skip turn
 - `Z` skip turns continuously and heal
