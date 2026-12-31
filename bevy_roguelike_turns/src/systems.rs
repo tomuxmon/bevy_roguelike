@@ -4,14 +4,14 @@ use bevy::prelude::*;
 
 pub fn turn_end_now_gather(mut actors: Query<&mut TurnState>) {
     if actors.iter().all(|ts| *ts == TurnState::End) {
-        actors.par_iter_mut().for_each(|mut ts| {
+        for mut ts in actors.iter_mut() {
             *ts = TurnState::Collect;
-        });
+        }
     }
 }
 
 pub fn gather_action_points(mut actors: Query<(&mut ActionPoints, &mut TurnState)>) {
-    actors.par_iter_mut().for_each(|(mut ap, mut ts)| {
+    for (mut ap, mut ts) in actors.iter_mut() {
         if *ts == TurnState::Collect {
             *ts = if ap.current_add() > ap.turn_ready_to_act() {
                 TurnState::Act
@@ -21,7 +21,7 @@ pub fn gather_action_points(mut actors: Query<(&mut ActionPoints, &mut TurnState
                 TurnState::End
             };
         }
-    });
+    }
 }
 
 pub fn idle_spend_ap(

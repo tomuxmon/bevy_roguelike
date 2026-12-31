@@ -47,8 +47,10 @@ impl<S: States, K: DamageKind, A: AttributeType> Plugin for RoguelikeCombatPlugi
             Update,
             (
                 damage_hit_points::<A>,
-                (idle_rest::<A>, regen_on_action_completed::<A>).after(damage_hit_points::<A>),
+                idle_rest::<A>,
+                regen_on_action_completed::<A>,
             )
+                .chain()
                 .in_set(CombatSet::PostAction),
         )
         .register_type::<Attributes<A>>()
@@ -695,5 +697,20 @@ mod tests {
             app.world().get::<ActionPoints>(actor).unwrap().increment(),
             84
         );
+    }
+
+    #[test]
+    fn combat_and_turns_update_schedule_has_no_ambiguities() {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
+        let mut app = setup_combat_app();
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..default()
+            });
+        });
+        // Panics if any Update schedule ambiguity exists in CombatSet or TurnsSet.
+        app.update();
     }
 }
