@@ -95,6 +95,7 @@ pub fn on_equipped_by_remove(
 }
 
 /// Spawns the overhead health bar sprite child when [`HitPoints`] is added to an entity.
+/// Links it via [`HealthBarOf`] / [`HasHealthBar`] for O(1) lookup and automatic cleanup.
 pub fn on_hit_points_add(
     add: On<Add<HitPoints<RogueAttributeType>>>,
     mut cmd: Commands,
@@ -108,45 +109,46 @@ pub fn on_hit_points_add(
         return;
     }
     let height = map_options.tile_size / 16.;
-    cmd.entity(add.entity)
-        .insert(HasHealthBar)
-        .with_children(|renderable| {
-            renderable.spawn((
-                Name::new("health bar"),
-                HealthBar,
-                Sprite {
-                    color: Color::srgb(0.0, 1.0, 0.0),
-                    custom_size: Some(Vec2::new(map_options.tile_size, height)),
-                    ..default()
-                },
-                Transform::from_xyz(0., -map_options.tile_size / 2. + height / 2., 100.),
-                Visibility::Hidden,
-            ));
-        });
+    cmd.entity(add.entity).with_children(|renderable| {
+        renderable.spawn((
+            Name::new("health bar"),
+            HealthBar,
+            HealthBarOf(add.entity),
+            Sprite {
+                color: Color::srgb(0.0, 1.0, 0.0),
+                custom_size: Some(Vec2::new(map_options.tile_size, height)),
+                ..default()
+            },
+            Transform::from_xyz(0., -map_options.tile_size / 2. + height / 2., 100.),
+            Visibility::Hidden,
+        ));
+    });
 }
 
 /// Updates overhead [`HealthBar`] sprites only when an actor's [`HitPoints`] changes.
 pub fn update_health_bars(
-    actors: Query<(&HitPoints<RogueAttributeType>, &Children), Changed<HitPoints<RogueAttributeType>>>,
+    actors: Query<
+        (&HitPoints<RogueAttributeType>, &HasHealthBar),
+        Changed<HitPoints<RogueAttributeType>>,
+    >,
     mut health_bars: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<HealthBar>>,
     map_options: Res<MapOptions>,
 ) {
-    for (hp, children) in actors.iter() {
+    for (hp, has_bar) in actors.iter() {
         let hp_percent = hp.percent().clamp(0.0, 1.0);
-        for child in children.iter() {
-            if let Ok((mut sprite, mut transform, mut visibility)) = health_bars.get_mut(child) {
-                *visibility = if hp_percent < 1.0 {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-                sprite.color = Color::srgb(1.0 - hp_percent, hp_percent, 0.0);
-                if let Some(size) = sprite.custom_size {
-                    let width = map_options.tile_size * hp_percent;
-                    let slide = map_options.tile_size - width;
-                    sprite.custom_size = Some(Vec2::new(width, size.y));
-                    transform.translation.x = -slide / 2.0;
-                }
+        if let Ok((mut sprite, mut transform, mut visibility)) = health_bars.get_mut(has_bar.entity())
+        {
+            *visibility = if hp_percent < 1.0 {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            sprite.color = Color::srgb(1.0 - hp_percent, hp_percent, 0.0);
+            if let Some(size) = sprite.custom_size {
+                let width = map_options.tile_size * hp_percent;
+                let slide = map_options.tile_size - width;
+                sprite.custom_size = Some(Vec2::new(width, size.y));
+                transform.translation.x = -slide / 2.0;
             }
         }
     }

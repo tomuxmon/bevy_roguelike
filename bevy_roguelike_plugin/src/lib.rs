@@ -70,10 +70,11 @@ pub struct AssetsLoading(pub Vec<UntypedHandle>);
 
 #[derive(Resource, Debug)]
 pub struct MapEntities {
-    map_id: Entity,
-    enemies_id: Entity,
     items_id: Entity,
 }
+
+#[derive(Resource, Debug, Clone)]
+struct RunningState<T: States>(T);
 
 impl<T: StateNext> Plugin for RoguelikePlugin<T> {
     fn build(&self, app: &mut App) {
@@ -92,6 +93,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .init_resource::<FovSettings>()
         .init_resource::<KeyBindings>()
         .init_resource::<KeybindingsOverlayState>()
+        .insert_resource(RunningState(running.clone()))
         .add_systems(Startup, (Self::rogue_setup, setup_camera))
         .add_systems(
             Update,
@@ -139,7 +141,9 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         )
         .add_systems(
             Update,
-            (input_player::<RogueItemType>, input_fov_rand).in_set(RoguelikeSet::Input),
+            (input_player::<RogueItemType>, input_fov_rand)
+                .chain()
+                .in_set(RoguelikeSet::Input),
         )
         .add_systems(
             Update,
@@ -152,6 +156,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
                 drop_item::<RogueItemType>,
                 death_read::<RogueItemType>,
             )
+                .chain()
                 .in_set(RoguelikeSet::PostAction),
         )
         .add_systems(
@@ -159,14 +164,9 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
             (
                 apply_position_to_transform,
                 field_of_view_recompute,
-                (
-                    field_of_view_set_visibility,
-                    update_health_bars,
-                    actors_fill_text_info,
-                    item_fill_text_info::<RogueItemType>,
-                ),
-                camera_set_focus_player,
-                camera_focus_smooth,
+                field_of_view_set_visibility,
+                (update_health_bars, actors_fill_text_info),
+                camera_focus_player,
                 camera_tween_step,
             )
                 .chain()
@@ -183,20 +183,20 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<RenderInfo>()
         .register_type::<RenderInfoEquiped>()
         .register_type::<MapTile>()
+        .register_type::<MapOptions>()
         .register_type::<Team>()
         .register_type::<MovingPlayer>()
-        .register_type::<MovingRandom>()
         .register_type::<MovingFovRandom>()
         .register_type::<FieldOfView>()
         .register_type::<FovSettings>()
         .register_type::<KeyBindings>()
         .register_type::<KeybindingsOverlayState>()
         .register_type::<KeybindingsPanel>()
-        .register_type::<KeybindingsDragState>()
         .register_type::<KeybindingsToggleRow>()
         .register_type::<KeybindingsToggleKeyText>()
         .register_type::<KeybindingsRows>()
         .register_type::<Quality>()
+        .register_type::<HealthBarOf>()
         .register_type::<HasHealthBar>()
         .register_type::<HealthBar>()
         .register_type::<EquippedBy>()
@@ -207,8 +207,7 @@ impl<T: StateNext> Plugin for RoguelikePlugin<T> {
         .register_type::<HashSet<IVec2>>()
         .register_type::<Range<i32>>()
         .add_message::<MoveEvent>()
-        .add_message::<ActEvent>()
-        .add_message::<CameraFocusEvent>();
+        .add_message::<ActEvent>();
 
         log::info!("Loaded Roguelike Plugin");
     }
@@ -276,13 +275,13 @@ impl<T: StateNext> RoguelikePlugin<T> {
         }
     }
 
-    fn cleanup_map(map_id: Res<MapEntities>, mut cmd: Commands) {
-        cmd.entity(map_id.map_id).despawn();
-        cmd.entity(map_id.enemies_id).despawn();
-        // Carried/equipped items detach from `items_id` on pickup, so despawning `items_id`
-        // only cleans up items still lying on the map.
-        cmd.entity(map_id.items_id).despawn();
+    fn cleanup_map(mut cmd: Commands) {
+        // World entities (map, enemies, items, player, carried items) are despawned declaratively
+        // via `DespawnOnExit(running)`. Remove the per-run map resources here.
         cmd.remove_resource::<MapEntities>();
+        cmd.remove_resource::<RogueMap>();
+        cmd.remove_resource::<MapInfo>();
+        cmd.remove_resource::<RogueRng>();
     }
 
     fn rogue_setup(
@@ -309,9 +308,10 @@ impl<T: StateNext> RoguelikePlugin<T> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn create_map(
+    fn create_map(
         mut cmd: Commands,
         state: Res<State<T>>,
+        running_state: Res<RunningState<T>>,
         mut next_state: ResMut<NextState<T>>,
         map_options: Option<Res<MapOptions>>,
         asset_server: Res<AssetServer>,
@@ -381,41 +381,42 @@ impl<T: StateNext> RoguelikePlugin<T> {
             bevy::log::error!("map theme is missing wall or floor textures; aborting map creation");
             return;
         }
-        let map_id = cmd
-            .spawn((
-                Transform::default(),
-                Visibility::default(),
-                Name::new("RogueMap"),
-            ))
-            .with_children(|rogue_map| {
-                for (pt, tile) in map.enumerate() {
-                    let texture = asset_server.load(match tile {
-                        Tile::Wall => {
-                            map_theme.wall[rng.random_range(0..map_theme.wall.len())].clone()
-                        }
-                        Tile::Floor => {
-                            map_theme.floor[rng.random_range(0..map_theme.floor.len())].clone()
-                        }
-                    });
-                    rogue_map.spawn((
-                        Name::new(format!("Tile {}", pt)),
-                        Vector2D::from(pt),
-                        Sprite {
-                            color: Color::WHITE,
-                            custom_size: Some(Vec2::splat(options.tile_size)),
-                            image: texture,
-                            ..default()
-                        },
-                        Transform::from_translation(options.to_world_position(pt).extend(0.0)),
-                        Visibility::Hidden,
-                        match tile {
-                            Tile::Wall => MapTile { is_passable: false },
-                            Tile::Floor => MapTile { is_passable: true },
-                        },
-                    ));
-                }
-            })
-            .id();
+        let running = running_state.0.clone();
+
+        cmd.spawn((
+            Transform::default(),
+            Visibility::default(),
+            Name::new("RogueMap"),
+            DespawnOnExit(running.clone()),
+        ))
+        .with_children(|rogue_map| {
+            for (pt, tile) in map.enumerate() {
+                let texture = asset_server.load(match tile {
+                    Tile::Wall => {
+                        map_theme.wall[rng.random_range(0..map_theme.wall.len())].clone()
+                    }
+                    Tile::Floor => {
+                        map_theme.floor[rng.random_range(0..map_theme.floor.len())].clone()
+                    }
+                });
+                rogue_map.spawn((
+                    Name::new(format!("Tile {}", pt)),
+                    Vector2D::from(pt),
+                    Sprite {
+                        color: Color::WHITE,
+                        custom_size: Some(Vec2::splat(options.tile_size)),
+                        image: texture,
+                        ..default()
+                    },
+                    Transform::from_translation(options.to_world_position(pt).extend(0.0)),
+                    Visibility::Hidden,
+                    match tile {
+                        Tile::Wall => MapTile { is_passable: false },
+                        Tile::Floor => MapTile { is_passable: true },
+                    },
+                ));
+            }
+        });
 
         let item_templates: Vec<_> = item_templates.iter().map(|(_, it)| it).collect();
         let items_id = cmd
@@ -423,6 +424,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
                 Transform::default(),
                 Visibility::default(),
                 Name::new("Items"),
+                DespawnOnExit(running.clone()),
             ))
             .with_children(|cb| {
                 if item_templates.is_empty() {
@@ -431,7 +433,10 @@ impl<T: StateNext> RoguelikePlugin<T> {
                     for &ipt in &info.item_spawns {
                         let template = item_templates[rng.random_range(0..item_templates.len())];
                         let quality = Quality::roll(&mut rng);
-                        let mut ecmd = cb.spawn(Vector2D::from(ipt));
+                        // Tag each item individually with `DespawnOnExit` so carried/equipped
+                        // items that detach from `items_id` still clean up on state exit.
+                        let mut ecmd =
+                            cb.spawn((Vector2D::from(ipt), DespawnOnExit(running.clone())));
                         spawn_item(&mut ecmd, &asset_server, template, &quality, &mut rng);
                     }
                 }
@@ -458,40 +463,40 @@ impl<T: StateNext> RoguelikePlugin<T> {
                     info.player_start,
                 ),
                 MovingPlayer {},
+                DespawnOnExit(running.clone()),
             ));
         } else {
             bevy::log::error!("human actor template not found");
         }
 
         let actor_templates: Vec<_> = actor_templates.iter().map(|(_, it)| it).collect();
-        let enemies_id = cmd
-            .spawn((
-                Transform::default(),
-                Visibility::default(),
-                Name::new("Enemies"),
-            ))
-            .with_children(|enms| {
-                if actor_templates.is_empty() {
-                    bevy::log::warn!("no actor templates loaded; skipping enemy spawns");
-                } else {
-                    for &mpt in &info.monster_spawns {
-                        let monster_template =
-                            actor_templates[rng.random_range(0..actor_templates.len())];
-                        let team_monster = 1 + rng.random_range(2..4);
-                        enms.spawn((
-                            Actor::from_template(
-                                &asset_server,
-                                monster_template,
-                                combat_settings,
-                                team_monster,
-                                mpt,
-                            ),
-                            MovingFovRandom {},
-                        ));
-                    }
+        cmd.spawn((
+            Transform::default(),
+            Visibility::default(),
+            Name::new("Enemies"),
+            DespawnOnExit(running),
+        ))
+        .with_children(|enms| {
+            if actor_templates.is_empty() {
+                bevy::log::warn!("no actor templates loaded; skipping enemy spawns");
+            } else {
+                for &mpt in &info.monster_spawns {
+                    let monster_template =
+                        actor_templates[rng.random_range(0..actor_templates.len())];
+                    let team_monster = 1 + rng.random_range(2..4);
+                    enms.spawn((
+                        Actor::from_template(
+                            &asset_server,
+                            monster_template,
+                            combat_settings,
+                            team_monster,
+                            mpt,
+                        ),
+                        MovingFovRandom {},
+                    ));
                 }
-            })
-            .id();
+            }
+        });
 
         cmd.insert_resource(FovSettings {
             radius_formula: combat_settings.fov_radius_formula.clone(),
@@ -500,11 +505,7 @@ impl<T: StateNext> RoguelikePlugin<T> {
         cmd.insert_resource(info);
         cmd.insert_resource(RogueRng(rng));
 
-        cmd.insert_resource(MapEntities {
-            map_id,
-            enemies_id,
-            items_id,
-        });
+        cmd.insert_resource(MapEntities { items_id });
 
         // Release folder/loading handles now that all RON assets have been consumed.
         cmd.remove_resource::<AssetsLoading>();
@@ -861,5 +862,218 @@ mod tests {
             app.world().get::<Sprite>(tile).unwrap().color,
             Color::WHITE
         );
+    }
+
+    #[test]
+    fn health_bar_relationship_updates_on_hp_change_and_despawns_with_actor() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(MapOptions::default())
+            .add_observer(on_hit_points_add)
+            .add_systems(Update, update_health_bars);
+
+        let attrs = Attributes::<RogueAttributeType>::with_all(10);
+        let hp = HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs);
+        let actor = app.world_mut().spawn(hp).id();
+        app.update();
+
+        let bar_entity = app
+            .world()
+            .get::<HasHealthBar>(actor)
+            .expect("HasHealthBar relationship should be populated by observer")
+            .entity();
+        assert_eq!(
+            *app.world().get::<Visibility>(bar_entity).unwrap(),
+            Visibility::Hidden
+        );
+
+        // Taking damage updates the linked health bar directly
+        app.world_mut()
+            .get_mut::<HitPoints<RogueAttributeType>>(actor)
+            .unwrap()
+            .apply(-10);
+        app.update();
+
+        assert_eq!(
+            *app.world().get::<Visibility>(bar_entity).unwrap(),
+            Visibility::Inherited
+        );
+
+        // Despawning the actor despawns the linked health bar via `linked_spawn`
+        app.world_mut().despawn(actor);
+        app.update();
+        assert!(app.world().get_entity(bar_entity).is_err());
+    }
+
+    #[test]
+    fn camera_focus_player_starts_tween_only_when_player_moves() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(MapOptions::default())
+            .add_systems(Update, camera_focus_player);
+
+        let options = MapOptions::default();
+        let start_tile = IVec2::new(2, 2);
+        let start_world = options.to_world_position(start_tile).extend(0.0);
+        let cam = app
+            .world_mut()
+            .spawn((Camera2d, Transform::from_translation(start_world)))
+            .id();
+        let player = app
+            .world_mut()
+            .spawn((MovingPlayer, Vector2D::from(start_tile)))
+            .id();
+
+        // Already centered on start_tile -> no tween needed
+        app.update();
+        assert!(app.world().get::<CameraMoveTween>(cam).is_none());
+
+        // Move player -> CameraMoveTween starts targeting the new tile
+        let next_tile = IVec2::new(3, 2);
+        *app.world_mut().get_mut::<Vector2D>(player).unwrap() = Vector2D::from(next_tile);
+        app.update();
+
+        let tween = app
+            .world()
+            .get::<CameraMoveTween>(cam)
+            .expect("moving player should trigger camera tween");
+        assert_eq!(tween.end, options.to_world_position(next_tile).extend(0.0));
+    }
+
+    #[test]
+    fn actors_fill_text_info_updates_on_stat_change_without_fov() {
+        use bevy_inventory_ui::UiTextInfo;
+        use bevy_roguelike_turns::ActionPoints;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Update, actors_fill_text_info);
+
+        let attrs = Attributes::<RogueAttributeType>::with_all(10);
+        let actor = app
+            .world_mut()
+            .spawn((
+                Name::new("Goblin"),
+                Team::new(2),
+                ActionPoints::new(100),
+                HitPoints::new(LinearFormula::one(), LinearFormula::one(), &attrs),
+                StatsComputed::<RogueDamageKind, RogueAttributeType>::default(),
+            ))
+            .id();
+
+        app.update();
+        let info = app
+            .world()
+            .get::<UiTextInfo>(actor)
+            .expect("actor should receive UiTextInfo without needing FieldOfView");
+        assert_eq!(info.name, "Goblin");
+        assert!(info.titles_descriptions.iter().any(|(k, v)| k == "Speed" && v == "100"));
+
+        // Changing ActionPoints refreshes UiTextInfo
+        app.world_mut()
+            .get_mut::<ActionPoints>(actor)
+            .unwrap()
+            .set_increment(140);
+        app.update();
+
+        let info = app.world().get::<UiTextInfo>(actor).unwrap();
+        assert!(info.titles_descriptions.iter().any(|(k, v)| k == "Speed" && v == "140"));
+    }
+
+    #[test]
+    fn roguelike_sets_update_schedule_has_no_ambiguities() {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<KeyBindings>()
+            .init_resource::<KeybindingsOverlayState>()
+            .init_resource::<FovSettings>()
+            .init_resource::<MapOptions>()
+            .insert_resource(RogueRng(StdRng::seed_from_u64(1)))
+            .insert_resource(RogueMap(
+                EmptyGenerator {}.generate(&mut StdRng::seed_from_u64(1), IVec2::new(8, 8)),
+            ))
+            .add_message::<ActEvent>()
+            .add_message::<MoveEvent>()
+            .add_message::<AttackEvent>()
+            .add_message::<DeathEvent>()
+            .add_message::<bevy_roguelike_turns::IdleEvent>()
+            .add_message::<SpendAPEvent>()
+            .add_message::<ItemPickUpEvent>()
+            .add_message::<bevy_inventory::ItemDropEvent>()
+            .add_message::<bevy_inventory_ui::InventoryDisplayToggleEvent>()
+            .configure_sets(
+                Update,
+                (
+                    RoguelikeSet::Prep,
+                    RoguelikeSet::Input,
+                    RoguelikeSet::Action,
+                    RoguelikeSet::PostAction,
+                    RoguelikeSet::Render,
+                )
+                    .chain(),
+            )
+            .add_systems(
+                Update,
+                (
+                    (
+                        sync_equipped_by::<RogueItemType>,
+                        stats_recompute::<RogueItemType>,
+                    )
+                        .chain(),
+                    toggle_inventory_open_event_send::<RogueItemType>,
+                    (
+                        toggle_keybindings_ui,
+                        sync_keybindings_visibility
+                            .run_if(resource_changed::<KeybindingsOverlayState>),
+                        sync_keybindings_rows.run_if(resource_changed::<KeyBindings>),
+                    )
+                        .chain(),
+                )
+                    .in_set(RoguelikeSet::Prep),
+            )
+            .add_systems(
+                Update,
+                (input_player::<RogueItemType>, input_fov_rand)
+                    .chain()
+                    .in_set(RoguelikeSet::Input),
+            )
+            .add_systems(
+                Update,
+                (act, try_move.after(act)).in_set(RoguelikeSet::Action),
+            )
+            .add_systems(
+                Update,
+                (
+                    pick_up_items::<RogueItemType>,
+                    drop_item::<RogueItemType>,
+                    death_read::<RogueItemType>,
+                )
+                    .chain()
+                    .in_set(RoguelikeSet::PostAction),
+            )
+            .add_systems(
+                Update,
+                (
+                    apply_position_to_transform,
+                    field_of_view_recompute,
+                    field_of_view_set_visibility,
+                    (update_health_bars, actors_fill_text_info),
+                    camera_focus_player,
+                    camera_tween_step,
+                )
+                    .chain()
+                    .in_set(RoguelikeSet::Render),
+            );
+
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..default()
+            });
+        });
+        app.update();
     }
 }

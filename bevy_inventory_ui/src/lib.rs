@@ -6,6 +6,7 @@ use bevy_inventory::ItemType;
 use serde::{Deserialize, Serialize};
 
 pub use assets::InventoryUiAssets;
+pub use draggable_ui::{on_ui_drag, on_ui_press, DraggableUi};
 pub use plugin::{InventoryUiPlugin, InventoryUiSet};
 
 mod assets;
@@ -83,11 +84,25 @@ impl<I: ItemType> Default for EquipmentDisplay<I> {
     }
 }
 
-/// specifies the owner of the inventory and equipment UI
-#[derive(Debug, Clone, Component, Reflect)]
+/// Relationship on a spawned inventory UI root pointing to the actor that owns it.
+#[derive(Debug, Clone, Copy, Component, Reflect)]
 #[reflect(Component)]
+#[relationship(relationship_target = ActiveInventoryDisplay)]
 pub struct InventoryDisplayOwner {
     pub actor: Entity,
+}
+
+/// Automatically maintained link on an actor pointing to its currently open inventory display.
+/// `linked_spawn` ensures despawning the actor automatically despawns its inventory window.
+#[derive(Debug, Component, Reflect)]
+#[reflect(Component)]
+#[relationship_target(relationship = InventoryDisplayOwner, linked_spawn)]
+pub struct ActiveInventoryDisplay(Entity);
+
+impl ActiveInventoryDisplay {
+    pub fn display(&self) -> Entity {
+        self.0
+    }
 }
 
 /// Remembers the on-screen pixel offset (`top`, `right`) of an actor's inventory window.
@@ -108,29 +123,41 @@ impl Default for InventoryDisplayPosition {
 }
 
 /// Specifies the node containing children of InventoryDisplaySlot
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct InventoryDisplayNode {
     /// Entity id of the actor having this inventory
     pub id: Entity,
 }
 /// Specifies the node containing children of EquipmentDisplaySlot
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct EquipmentDisplayNode {
     /// Entity id of the actor having this Equipment
     pub actor: Entity,
 }
 
-#[derive(Default, Debug, Clone, PartialEq, Eq, Component)]
+#[derive(Default, Debug, Clone, PartialEq, Eq, Component, Reflect)]
+#[reflect(Component)]
 pub struct InventoryDisplaySlot {
     pub index: usize,
     pub item: Option<Entity>,
 }
 
-#[derive(Default, Debug, Clone, Component)]
+/// Tracks what is currently rendered inside an [`EquipmentDisplaySlot`].
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub enum EquipmentSlotContent {
+    #[default]
+    Uninitialized,
+    Dummy,
+    Item(Entity),
+}
+
+#[derive(Default, Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct EquipmentDisplaySlot<I: ItemType> {
     pub index: (I, u8),
-    pub item: Option<Entity>,
-    pub is_dummy_rendered: bool,
+    pub rendered: EquipmentSlotContent,
 }
 
 /// specifies how to render stuff if it is placed in the inventory display or equipment display
@@ -188,14 +215,16 @@ pub struct UiTextInfo {
 }
 
 /// UI click-target marker for equipping an item from an inventory slot.
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Equipable {
     actor: Entity,
     item: Entity,
 }
 
 /// UI click-target marker for unequipping an item from an equipment slot.
-#[derive(Debug, Clone, Component)]
+#[derive(Debug, Clone, Component, Reflect)]
+#[reflect(Component)]
 pub struct Unequipable {
     actor: Entity,
     item: Entity,

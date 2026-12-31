@@ -14,13 +14,3 @@ pub struct MoveEvent {
     pub from: IVec2,
     pub to: IVec2,
 }
-
-#[derive(Debug, Copy, Clone, Message)]
-pub struct CameraFocusEvent {
-    pub position: IVec2,
-}
-impl CameraFocusEvent {
-    pub fn new(position: IVec2) -> Self {
-        Self { position }
-    }
-}

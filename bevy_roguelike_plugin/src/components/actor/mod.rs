@@ -125,10 +125,6 @@ pub struct MovingPlayer;
 
 #[derive(Debug, Default, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Component, Reflect)]
 #[reflect(Component)]
-pub struct MovingRandom;
-
-#[derive(Debug, Default, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Component, Reflect)]
-#[reflect(Component)]
 pub struct MovingFovRandom;
 
 #[derive(Default, Debug, Copy, Clone, Ord, PartialOrd, Eq, PartialEq, Hash, Component, Reflect)]
@@ -146,10 +142,24 @@ impl Team {
     }
 }
 
-/// Marker on an actor indicating its overhead health bar child has been spawned.
-#[derive(Default, Debug, Clone, Eq, PartialEq, Component, Reflect)]
+/// Relationship on a health bar sprite entity pointing to the actor it tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Component, Reflect)]
 #[reflect(Component)]
-pub struct HasHealthBar;
+#[relationship(relationship_target = HasHealthBar)]
+pub struct HealthBarOf(pub Entity);
+
+/// Automatically maintained link on an actor pointing to its overhead health bar sprite.
+/// `linked_spawn` ensures despawning the actor automatically despawns its health bar.
+#[derive(Debug, Component, Reflect)]
+#[reflect(Component)]
+#[relationship_target(relationship = HealthBarOf, linked_spawn)]
+pub struct HasHealthBar(Entity);
+
+impl HasHealthBar {
+    pub fn entity(&self) -> Entity {
+        self.0
+    }
+}
 
 /// Marker on the child sprite entity rendering an actor's health bar.
 #[derive(Default, Debug, Clone, Eq, PartialEq, Component, Reflect)]

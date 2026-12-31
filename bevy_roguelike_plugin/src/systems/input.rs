@@ -78,6 +78,9 @@ pub fn input_fov_rand(
     mut pick_up_writer: MessageWriter<ItemPickUpEvent>,
     map: Res<RogueMap>,
 ) {
+    if !actors.iter().any(|(_, _, _, ts, _, _)| *ts == TurnState::Act) {
+        return;
+    }
     let team_pt: HashMap<_, _> = actors_all.iter().map(|(p, t)| (**p, *t)).collect();
     let item_pt: HashSet<_> = items.iter().map(|p| **p).collect();
     for (id, pt, team, _, fov, inv) in actors

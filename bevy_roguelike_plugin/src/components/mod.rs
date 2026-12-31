@@ -1,9 +1,9 @@
 pub use actor::Actor;
 pub use actor::HasHealthBar;
 pub use actor::HealthBar;
+pub use actor::HealthBarOf;
 pub use actor::MovingFovRandom;
 pub use actor::MovingPlayer;
-pub use actor::MovingRandom;
 pub use actor::RogueAttributeType;
 pub use actor::Team;
 pub use bevy_roguelike_turns::TurnState;

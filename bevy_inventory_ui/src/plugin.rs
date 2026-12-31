@@ -1,16 +1,17 @@
 use std::marker::PhantomData;
 
 use crate::{
-    draggable_ui::{on_ui_drag, DragableUI},
+    draggable_ui::DraggableUi,
     systems::{
-        equipment_update, inventory_update, on_click_item_equip, on_click_item_unequip,
-        on_inventory_display_remove, on_ui_hover_out, on_ui_hover_over, on_world_hover_out,
+        despawn_hidden_world_hover_tips, equipment_update, inventory_update, on_world_hover_out,
         on_world_hover_over, on_world_hover_target_remove, sync_ui_panel_style,
         toggle_inventory_open,
     },
-    ActiveWorldHoverTip, EquipmentDisplay, InventoryDisplayOptions, InventoryDisplayOwner,
-    InventoryDisplayPosition, InventoryDisplayToggleEvent, ItemTypeUiImage, UiPanelStyle,
-    UiRenderInfo, UiStyledPanel, UiTextInfo, WorldHoverTipOf,
+    ActiveInventoryDisplay, ActiveWorldHoverTip, Equipable, EquipmentDisplay, EquipmentDisplayNode,
+    EquipmentDisplaySlot, EquipmentSlotContent, InventoryDisplayNode, InventoryDisplayOptions,
+    InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
+    InventoryDisplayToggleEvent, ItemTypeUiImage, UiPanelStyle, UiRenderInfo, UiStyledPanel,
+    UiTextInfo, Unequipable, WorldHoverTipOf,
 };
 use bevy::prelude::*;
 use bevy::sprite::{SpritePickingMode, SpritePickingSettings};
@@ -51,35 +52,38 @@ impl<S: States, I: ItemType, T: ItemTypeUiImage<I>> Plugin for InventoryUiPlugin
                 (
                     toggle_inventory_open::<I>,
                     (equipment_update::<I, T>, inventory_update::<I>),
+                    despawn_hidden_world_hover_tips,
                     sync_ui_panel_style.run_if(resource_changed::<UiPanelStyle>),
                 )
                     .chain()
                     .in_set(InventoryUiSet),
             )
-        .add_observer(on_ui_drag)
-        .add_observer(on_inventory_display_remove)
-        .add_observer(on_click_item_equip::<I>)
-        .add_observer(on_click_item_unequip::<I>)
-        .add_observer(on_ui_hover_over)
-        .add_observer(on_ui_hover_out)
-        .add_observer(on_world_hover_over)
-        .add_observer(on_world_hover_out)
-        .add_observer(on_world_hover_target_remove::<UiTextInfo>)
-        .add_observer(on_world_hover_target_remove::<GlobalTransform>)
-        .register_type::<I>()
-        .register_type::<Inventory>()
-        .register_type::<Equipment<I>>()
-        .register_type::<EquipmentDisplay<I>>()
-        .register_type::<InventoryDisplayOptions>()
-        .register_type::<InventoryDisplayOwner>()
-        .register_type::<InventoryDisplayPosition>()
-        .register_type::<UiPanelStyle>()
-        .register_type::<UiStyledPanel>()
-        .register_type::<UiRenderInfo>()
-        .register_type::<UiTextInfo>()
-        .register_type::<DragableUI>()
-        .register_type::<WorldHoverTipOf>()
-        .register_type::<ActiveWorldHoverTip>()
+            .add_observer(on_world_hover_over)
+            .add_observer(on_world_hover_out)
+            .add_observer(on_world_hover_target_remove::<UiTextInfo>)
+            .add_observer(on_world_hover_target_remove::<GlobalTransform>)
+            .register_type::<I>()
+            .register_type::<Inventory>()
+            .register_type::<Equipment<I>>()
+            .register_type::<EquipmentDisplay<I>>()
+            .register_type::<InventoryDisplayOptions>()
+            .register_type::<InventoryDisplayOwner>()
+            .register_type::<ActiveInventoryDisplay>()
+            .register_type::<InventoryDisplayPosition>()
+            .register_type::<InventoryDisplayNode>()
+            .register_type::<EquipmentDisplayNode>()
+            .register_type::<InventoryDisplaySlot>()
+            .register_type::<EquipmentSlotContent>()
+            .register_type::<EquipmentDisplaySlot<I>>()
+            .register_type::<Equipable>()
+            .register_type::<Unequipable>()
+            .register_type::<UiPanelStyle>()
+            .register_type::<UiStyledPanel>()
+            .register_type::<UiRenderInfo>()
+            .register_type::<UiTextInfo>()
+            .register_type::<DraggableUi>()
+            .register_type::<WorldHoverTipOf>()
+            .register_type::<ActiveWorldHoverTip>()
         .add_message::<InventoryDisplayToggleEvent>()
         .add_message::<ItemPickUpEvent>()
         .add_message::<ItemDropEvent>();
@@ -609,5 +613,77 @@ mod tests {
         assert_eq!(node.border, updated.border_rect());
         assert_eq!(node.border_radius, updated.border_radius());
         assert_eq!(*border_color, updated.border_color());
+    }
+
+    #[test]
+    fn despawning_actor_automatically_despawns_open_inventory_via_relationship() {
+        let (mut app, actor, _item) = setup_app();
+
+        app.world_mut()
+            .write_message(InventoryDisplayToggleEvent { actor });
+        app.update();
+
+        let display_entity = app
+            .world()
+            .get::<ActiveInventoryDisplay>(actor)
+            .expect("actor should have ActiveInventoryDisplay relationship target")
+            .display();
+        assert!(app.world().get_entity(display_entity).is_ok());
+
+        // Despawning the actor automatically despawns the linked inventory display
+        app.world_mut().despawn(actor);
+        app.update();
+
+        assert!(
+            app.world().get_entity(display_entity).is_err(),
+            "linked_spawn should despawn open inventory display when actor despawns"
+        );
+    }
+
+    #[test]
+    fn world_hovertip_despawns_when_target_becomes_hidden() {
+        let (mut app, _actor, _item) = setup_app();
+
+        let monster = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::default(),
+                InheritedVisibility::VISIBLE,
+                UiTextInfo {
+                    name: "Goblin".to_string(),
+                    titles_descriptions: vec![],
+                },
+            ))
+            .id();
+        let tip = app
+            .world_mut()
+            .spawn((WorldHoverTipOf(monster), Node::default(), GlobalZIndex(99)))
+            .id();
+        app.update();
+        assert!(app.world().get_entity(tip).is_ok());
+
+        // Monster leaves FOV -> InheritedVisibility becomes HIDDEN -> tooltip despawns
+        *app.world_mut().get_mut::<InheritedVisibility>(monster).unwrap() =
+            InheritedVisibility::HIDDEN;
+        app.update();
+
+        assert!(
+            app.world().get_entity(tip).is_err(),
+            "world hovertip should despawn when target becomes hidden"
+        );
+    }
+
+    #[test]
+    fn inventory_ui_update_schedule_has_no_ambiguities() {
+        use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings};
+
+        let (mut app, _actor, _item) = setup_app();
+        app.edit_schedule(Update, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..default()
+            });
+        });
+        app.update();
     }
 }

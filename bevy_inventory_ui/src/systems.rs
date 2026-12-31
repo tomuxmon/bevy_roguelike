@@ -1,7 +1,9 @@
 use crate::{
-    assets::InventoryUiAssets, draggable_ui::DragableUI, ActiveWorldHoverTip, Equipable,
-    EquipmentDisplay, EquipmentDisplayNode, EquipmentDisplaySlot, InventoryDisplayNode,
-    InventoryDisplayOptions, InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
+    assets::InventoryUiAssets,
+    draggable_ui::{on_ui_drag, on_ui_press, DraggableUi},
+    ActiveInventoryDisplay, ActiveWorldHoverTip, Equipable, EquipmentDisplay, EquipmentDisplayNode,
+    EquipmentDisplaySlot, EquipmentSlotContent, InventoryDisplayNode, InventoryDisplayOptions,
+    InventoryDisplayOwner, InventoryDisplayPosition, InventoryDisplaySlot,
     InventoryDisplayToggleEvent, ItemTypeUiImage, UiHoverTip, UiPanelStyle, UiRenderInfo,
     UiStyledPanel, UiTextInfo, Unequipable, WorldHoverTipOf,
 };
@@ -35,6 +37,7 @@ pub(crate) fn sync_ui_panel_style(
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub(crate) fn toggle_inventory_open<I: ItemType>(
     mut cmd: Commands,
     mut inventory_toggle_reader: MessageReader<InventoryDisplayToggleEvent>,
@@ -45,21 +48,20 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
         &EquipmentDisplay<I>,
         &Inventory,
         Option<&InventoryDisplayPosition>,
+        Option<&ActiveInventoryDisplay>,
     )>,
-    inventory_displays: Query<(Entity, &InventoryDisplayOwner)>,
 ) {
     for e in inventory_toggle_reader.read() {
-        let Ok((equipment_display, inventory, saved_position)) = actors.get(e.actor) else {
+        let Ok((equipment_display, inventory, saved_position, active_display)) = actors.get(e.actor)
+        else {
             bevy::log::error!(
                 "InventoryDisplayToggleEvent with invalid actor_id (missing EquipmentDisplay, Inventory)"
             );
             continue;
         };
 
-        if let Some((inventory_display_entity, _)) =
-            inventory_displays.iter().find(|(_, o)| o.actor == e.actor)
-        {
-            cmd.entity(inventory_display_entity).despawn();
+        if let Some(active_display) = active_display {
+            cmd.entity(active_display.display()).despawn();
             continue;
         }
 
@@ -68,10 +70,9 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
         cmd.spawn((
             Name::new("inventory display"),
             InventoryDisplayOwner { actor: e.actor },
-            DragableUI,
+            DraggableUi::default(),
             UiStyledPanel,
             Node {
-                flex_wrap: FlexWrap::WrapReverse,
                 flex_direction: FlexDirection::Column,
                 width: Val::Auto,
                 height: Val::Auto,
@@ -86,6 +87,9 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
             BackgroundColor(Color::srgba(0.015, 0.04, 0.025, 0.96)),
             ui_style.border_color(),
         ))
+        .observe(on_ui_press)
+        .observe(on_ui_drag)
+        .observe(on_inventory_display_remove)
         .with_children(|parent| {
             // NOTE: equipment with slots
             parent
@@ -104,8 +108,7 @@ pub(crate) fn toggle_inventory_open<I: ItemType>(
                             Name::new(format!("Equipment display slot {:?}", index)),
                             EquipmentDisplaySlot {
                                 index,
-                                item: None,
-                                is_dummy_rendered: false,
+                                rendered: EquipmentSlotContent::Uninitialized,
                             },
                             Node {
                                 width: Val::Px(inventory_options.tile_size),
@@ -202,7 +205,10 @@ pub(crate) fn inventory_update<I: ItemType>(
                                     ..default()
                                 },
                                 ImageNode::new(info.image.clone()),
-                            ));
+                            ))
+                            .observe(on_click_item_equip::<I>)
+                            .observe(on_ui_hover_over)
+                            .observe(on_ui_hover_out);
                         });
                     } else {
                         bevy::log::error!(
@@ -242,48 +248,21 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
                 );
                 continue;
             };
-            let mut slot_cmd = cmd.entity(slot_entity);
-            let mut render_item = false;
-            let mut render_dummy_item = false;
-            let mut ui_image = None;
-            if let Some(equiped_item_entity) = equipment[slot.index] {
-                if slot.is_dummy_rendered {
-                    slot_cmd.despawn_related::<Children>();
-                    slot.is_dummy_rendered = false;
-                }
-                render_item = if let Some(slot_item_entity) = slot.item {
-                    if equiped_item_entity != slot_item_entity {
-                        slot_cmd.despawn_related::<Children>();
-                        slot.item = Some(equiped_item_entity);
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    slot.item = Some(equiped_item_entity);
-                    true
-                };
-                if let Ok(info) = items.get(equiped_item_entity) {
-                    ui_image = Some(info.image.clone());
-                }
-            } else {
-                if slot.item.is_some() {
-                    slot.item = None;
-                    slot_cmd.despawn_related::<Children>();
-                    render_dummy_item = true;
-                    slot.is_dummy_rendered = true;
-                }
-                if !slot.is_dummy_rendered {
-                    slot_cmd.despawn_related::<Children>();
-                    render_dummy_item = true;
-                    slot.is_dummy_rendered = true;
-                }
-
-                let (item_type, _) = slot.index;
-                ui_image = Some(inventory_assets.get_image(item_type));
+            let desired = match equipment[slot.index] {
+                Some(item) => EquipmentSlotContent::Item(item),
+                None => EquipmentSlotContent::Dummy,
+            };
+            if slot.rendered == desired {
+                continue;
             }
-            if render_dummy_item {
-                if let Some(image) = ui_image {
+            slot.rendered = desired;
+
+            let mut slot_cmd = cmd.entity(slot_entity);
+            slot_cmd.despawn_related::<Children>();
+            match desired {
+                EquipmentSlotContent::Dummy => {
+                    let (item_type, _) = slot.index;
+                    let image = inventory_assets.get_image(item_type);
                     slot_cmd.with_children(|cb| {
                         cb.spawn((
                             Node {
@@ -295,32 +274,34 @@ pub(crate) fn equipment_update<I: ItemType, T: ItemTypeUiImage<I>>(
                             Pickable::IGNORE,
                         ));
                     });
-                } else {
-                    bevy::log::error!("dummy item has no ui image.");
                 }
-            } else if render_item {
-                if let Some(image) = ui_image {
-                    let item = slot.item.unwrap();
-                    slot_cmd.with_children(|cb| {
-                        cb.spawn((
-                            UiHoverTip::new(item),
-                            Unequipable {
-                                actor: display_node.actor,
-                                item,
-                            },
-                            Node {
-                                width: Val::Px(inventory_display_options.tile_size),
-                                height: Val::Px(inventory_display_options.tile_size),
-                                ..default()
-                            },
-                            ImageNode::new(image),
-                        ));
-                    });
-                } else {
-                    bevy::log::error!(
-                        "item in Equipment but not in the world. Or missing UiRenderInfo."
-                    );
+                EquipmentSlotContent::Item(item) => {
+                    if let Ok(info) = items.get(item) {
+                        slot_cmd.with_children(|cb| {
+                            cb.spawn((
+                                UiHoverTip::new(item),
+                                Unequipable {
+                                    actor: display_node.actor,
+                                    item,
+                                },
+                                Node {
+                                    width: Val::Px(inventory_display_options.tile_size),
+                                    height: Val::Px(inventory_display_options.tile_size),
+                                    ..default()
+                                },
+                                ImageNode::new(info.image.clone()),
+                            ))
+                            .observe(on_click_item_unequip::<I>)
+                            .observe(on_ui_hover_over)
+                            .observe(on_ui_hover_out);
+                        });
+                    } else {
+                        bevy::log::error!(
+                            "item in Equipment but not in the world. Or missing UiRenderInfo."
+                        );
+                    }
                 }
+                EquipmentSlotContent::Uninitialized => unreachable!(),
             }
         }
     }
@@ -478,7 +459,7 @@ pub(crate) fn on_world_hover_over(
     ui_style: Option<Res<UiPanelStyle>>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     targets: Query<
-        (&GlobalTransform, &UiTextInfo),
+        (&GlobalTransform, &UiTextInfo, Option<&InheritedVisibility>),
         (Without<Node>, Without<ActiveWorldHoverTip>),
     >,
 ) {
@@ -488,9 +469,12 @@ pub(crate) fn on_world_hover_over(
         return;
     };
     let ui_style = ui_style.map(|s| s.clone()).unwrap_or_default();
-    let Ok((transform, info)) = targets.get(over.entity) else {
+    let Ok((transform, info, inherited_vis)) = targets.get(over.entity) else {
         return;
     };
+    if inherited_vis.is_some_and(|v| !v.get()) {
+        return;
+    }
     let Ok((cam2d, cam2d_transform)) = cameras_2d.single() else {
         return;
     };
@@ -553,6 +537,18 @@ pub(crate) fn on_world_hover_target_remove<C: Component>(
 ) {
     if let Ok(active) = active_tips.get(remove.entity) {
         cmd.entity(active.tip()).try_despawn();
+    }
+}
+
+/// Despawns active world hover tooltips if their target becomes hidden (e.g. leaves FOV).
+pub(crate) fn despawn_hidden_world_hover_tips(
+    mut cmd: Commands,
+    targets: Query<(&ActiveWorldHoverTip, &InheritedVisibility), Changed<InheritedVisibility>>,
+) {
+    for (active, vis) in targets.iter() {
+        if !vis.get() {
+            cmd.entity(active.tip()).try_despawn();
+        }
     }
 }
 
