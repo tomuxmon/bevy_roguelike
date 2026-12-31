@@ -1,4 +1,8 @@
-use crate::{components::*, events::*, resources::RogueMap};
+use crate::{
+    components::*,
+    events::*,
+    resources::{KeyBindings, RogueMap},
+};
 use bevy::{
     platform::collections::{HashMap, HashSet},
     prelude::*,
@@ -11,6 +15,7 @@ use rand::prelude::*;
 
 pub fn input_player<I: ItemType>(
     keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<KeyBindings>,
     players: Query<(Entity, &TurnState, &Inventory, &Equipment<I>), With<MovingPlayer>>,
     mut act_writer: MessageWriter<ActEvent>,
     mut pick_up_writer: MessageWriter<ItemPickUpEvent>,
@@ -20,20 +25,20 @@ pub fn input_player<I: ItemType>(
         .iter()
         .filter(|(_, ts, _, _)| **ts == TurnState::Act)
     {
-        let delta = if keys.just_pressed(KeyCode::ArrowUp) {
+        let delta = if keys.just_pressed(bindings.move_up) {
             IVec2::new(0, 1)
-        } else if keys.just_pressed(KeyCode::ArrowDown) {
+        } else if keys.just_pressed(bindings.move_down) {
             IVec2::new(0, -1)
-        } else if keys.just_pressed(KeyCode::ArrowLeft) {
+        } else if keys.just_pressed(bindings.move_left) {
             IVec2::new(-1, 0)
-        } else if keys.just_pressed(KeyCode::ArrowRight) {
+        } else if keys.just_pressed(bindings.move_right) {
             IVec2::new(1, 0)
-        } else if keys.just_pressed(KeyCode::Space) || keys.pressed(KeyCode::KeyZ) {
+        } else if keys.just_pressed(bindings.wait) || keys.pressed(bindings.rest_hold) {
             IVec2::new(0, 0) // stay put - skip turn
-        } else if keys.just_pressed(KeyCode::Comma) {
+        } else if keys.just_pressed(bindings.pick_up) {
             pick_up_writer.write(ItemPickUpEvent { picker: id });
             IVec2::new(0, 0) // still stay put - skip turn
-        } else if keys.just_pressed(KeyCode::KeyD) {
+        } else if keys.just_pressed(bindings.drop_item) {
             if let Some(ee) = inv.iter_some().last() {
                 drop_writer.write(ItemDropEvent {
                     droper: id,

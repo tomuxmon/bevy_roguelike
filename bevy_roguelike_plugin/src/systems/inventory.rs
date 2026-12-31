@@ -1,4 +1,4 @@
-use crate::{components::*, MapEntities};
+use crate::{components::*, resources::KeyBindings, MapEntities};
 use bevy::prelude::*;
 use bevy_inventory::{Equipment, Inventory, ItemDropEvent, ItemPickUpEvent, ItemType};
 use bevy_inventory_ui::{EquipmentDisplay, InventoryDisplayToggleEvent, UiTextInfo};
@@ -172,6 +172,7 @@ pub fn sync_equipped_by<I: ItemType>(
 #[allow(clippy::type_complexity)]
 pub fn toggle_inventory_open_event_send<I: ItemType>(
     keys: Res<ButtonInput<KeyCode>>,
+    bindings: Res<KeyBindings>,
     players: Query<
         Entity,
         (
@@ -182,7 +183,7 @@ pub fn toggle_inventory_open_event_send<I: ItemType>(
     >,
     mut inventory_toggle_writer: MessageWriter<InventoryDisplayToggleEvent>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyI) {
+    if !keys.just_pressed(bindings.toggle_inventory) {
         return;
     }
     if let Ok(player) = players.single() {
