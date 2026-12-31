@@ -530,4 +530,41 @@ mod tests {
         app.world_mut().despawn(display_entity);
         app.update();
     }
+
+    #[test]
+    fn pointer_over_before_assets_loaded_does_not_panic() {
+        #[derive(States, Default, Debug, Clone, Eq, PartialEq, Hash)]
+        enum LoadState {
+            #[default]
+            Loading,
+            Running,
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<LoadState>()
+            .add_plugins(InventoryUiPlugin::<LoadState, TestItemType, TestItemImages>::new(
+                LoadState::Running,
+            ));
+
+        // While in LoadState::Loading, InventoryUiAssets and InventoryDisplayOptions do not exist yet.
+        let entity = app.world_mut().spawn_empty().id();
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1000,
+                    height: 600,
+                },
+                position: Vec2::new(50.0, 50.0),
+            },
+        );
+        let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+        app.world_mut().trigger(PointerOver {
+            pointer,
+            entity,
+            hit,
+        });
+        app.update();
+    }
 }
