@@ -98,13 +98,13 @@ pub fn death_read<I: ItemType>(
 }
 
 pub fn try_move(
-    mut actors: Query<(&mut Vector2D, &Team, &mut FieldOfView)>,
+    mut actors: Query<(&mut Vector2D, &Team)>,
     mut move_reader: MessageReader<MoveEvent>,
     mut ap_spend_writer: MessageWriter<SpendAPEvent>,
 ) {
-    let mut team_pt: HashMap<_, _> = actors.iter().map(|(p, t, _)| (**p, *t)).collect();
+    let mut team_pt: HashMap<_, _> = actors.iter().map(|(p, t)| (**p, *t)).collect();
     for e in move_reader.read() {
-        if let Ok((mut pt, _tt, mut fov)) = actors.get_mut(e.actor) {
+        if let Ok((mut pt, _tt)) = actors.get_mut(e.actor) {
             if let Some(_team) = team_pt.get(&e.to) {
                 bevy::log::trace!(
                     "trying to move from {} to {} by {:?}. location already ocupied",
@@ -118,7 +118,6 @@ pub fn try_move(
             team_pt.remove(&e.from);
             team_pt.insert(e.to, e.team);
             *pt = Vector2D::from(e.to);
-            fov.is_dirty = true;
         }
     }
 }

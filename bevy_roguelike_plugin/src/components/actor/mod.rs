@@ -97,7 +97,7 @@ impl Actor {
                 template.resistance.clone(),
             ),
             FieldOfView::new(
-                combat_settings.fov_radius_formula.clone(),
+                &combat_settings.fov_radius_formula,
                 &template.attributes,
             ),
             Inventory::with_capacity(template.inventory_capacity),
